@@ -18,7 +18,7 @@ public extension DragPreview {
   /**
    * Create a new instance of `DragPreview`.
    */
-  init(strokeColor: String?, strokeWidth: Double?, dashPattern: [Double]?, image: MarkerImage?, anchor: MapPoint?) {
+  init(strokeColor: String?, strokeWidth: Double?, dashPattern: [Double]?, image: MarkerImage?, anchor: MapPoint?, offset: MapPoint?) {
     self.init({ () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = strokeColor {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -51,6 +51,12 @@ public extension DragPreview {
       }
     }(), { () -> bridge.std__optional_MapPoint_ in
       if let __unwrappedValue = anchor {
+        return bridge.create_std__optional_MapPoint_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_MapPoint_ in
+      if let __unwrappedValue = offset {
         return bridge.create_std__optional_MapPoint_(__unwrappedValue)
       } else {
         return .init()
@@ -102,5 +108,10 @@ public extension DragPreview {
   @inline(__always)
   var anchor: MapPoint? {
     return self.__anchor.value
+  }
+  
+  @inline(__always)
+  var offset: MapPoint? {
+    return self.__offset.value
   }
 }

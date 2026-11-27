@@ -20,9 +20,9 @@ internal class SurfaceDrag(
   private val project: (Coordinate) -> PointF?,
   private val unproject: (PointF) -> Coordinate?,
   private val dispatchToMap: (MotionEvent) -> Boolean,
-  private val emitDrag: (MapDragEvent) -> Unit,
   private val emitTap: (MapTap) -> Unit,
 ) {
+  var onDrag: ((MapDragEvent) -> Unit)? = null
   var pinEnabled = false
     set(value) {
       field = value
@@ -37,17 +37,31 @@ internal class SurfaceDrag(
   /** Styles a standalone pin drag; route drags use their route's `drag.preview`. */
   var pinPreview: DragPreview? = null
     set(value) {
+      val previousImage = field?.image
       field = value
-      loadPreviewImages()
+      val image = value?.image
+      if (image == previousImage) return
+      val removed = previousImage?.let(::releaseUnusedPreviewImage) == true
+      val added = image?.takeUnless(previewImages::containsKey)
+      if (removed || added != null) retryFailedPreviewImages()
+      added?.let(::preparePreviewImage)
     }
+
+  private class PreviewImage(val source: MarkerImage) {
+    var bitmap: Bitmap? = null
+    var loading = false
+  }
 
   /** The preview chosen at drag start, with paints built once per drag. */
   private class Drag(
     val route: MapRoute?,
+    val anchors: List<Coordinate>,
+    var projectedAnchors: List<PointF>,
     /** Every draggable route under the press, nearest first, fixed for the whole drag. */
     val routeIds: Array<String>,
     var point: PointF,
     val preview: DragPreview?,
+    val image: PreviewImage?,
     density: Float,
   ) {
     val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -65,11 +79,14 @@ internal class SurfaceDrag(
   private val main = Handler(Looper.getMainLooper())
   private val density = host.resources.displayMetrics.density
   private val slop = ViewConfiguration.get(host.context).scaledTouchSlop
-  /** Preview images, loaded when previews change so a drag never waits on I/O. Null while loading or failed. */
-  private var previewImages: Map<MarkerImage, Bitmap?> = emptyMap()
+  /** Configured previews own these entries. An active drag retains its entry separately. */
+  private val previewImages = mutableMapOf<MarkerImage, PreviewImage>()
+  private val failedPreviewImages = mutableSetOf<PreviewImage>()
+  private var routePreviewImages: Set<MarkerImage> = emptySet()
   private var routes: Map<String, MapRoute> = emptyMap()
   /** Markers in input order, for drop and query hits. */
   private var markers: List<MapMarker> = emptyList()
+  private var markerCoordinates: Map<String, Coordinate> = emptyMap()
   /** Display points around the drop point searched for markers on END. */
   var dropRadius = 0.0
   private var active: Drag? = null
@@ -98,7 +115,7 @@ internal class SurfaceDrag(
         val point = PointF(event.x, event.y)
         val drag = active
         if (drag != null) {
-          drag.point = point.lifted()
+          drag.point = point.offsetFor(drag.preview)
           host.invalidate()
           dispatch(drag, MapDragPhase.MOVE)
         } else if (hypot(point.x - origin.x, point.y - origin.y) > slop) {
@@ -109,7 +126,7 @@ internal class SurfaceDrag(
       MotionEvent.ACTION_UP -> {
         main.removeCallbacks(start)
         active?.let { drag ->
-          drag.point = PointF(event.x, event.y).lifted()
+          drag.point = PointF(event.x, event.y).offsetFor(drag.preview)
           finish(MapDragPhase.END)
         }
       }
@@ -127,8 +144,10 @@ internal class SurfaceDrag(
     val route = routeIds.firstOrNull()?.let(routes::get)
     if (route == null && !pinEnabled) return
     val preview = if (route != null) route.drag?.preview else pinPreview
-    val drag = Drag(route, routeIds, origin.lifted(), preview, density)
-    if (unproject(drag.point) == null) return
+    val anchors = if (route != null) resolveAnchors(route) ?: return else emptyList()
+    val point = origin.offsetFor(preview)
+    if (unproject(point) == null) return
+    val image = preview?.image?.let(previewImages::get)
     val event = MotionEvent.obtain(
       downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_CANCEL, origin.x, origin.y, 0,
     )
@@ -139,21 +158,57 @@ internal class SurfaceDrag(
       event.recycle()
     }
     if (cameraMoving) return
+    val drag = Drag(route, anchors, anchors.mapNotNull(project), routeIds, point, preview, image, density)
     active = drag
     host.parent?.requestDisallowInterceptTouchEvent(true)
     host.invalidate()
     dispatch(drag, MapDragPhase.START)
   }
 
+  fun viewportChanged() {
+    val drag = active ?: return
+    if (host.width <= 0 || host.height <= 0) {
+      cancel()
+      return
+    }
+    drag.projectedAnchors = drag.anchors.mapNotNull(project)
+    host.invalidate()
+  }
+
   fun updateRoutes(routes: Map<String, MapRoute>) {
     this.routes = routes
-    loadPreviewImages()
-    val route = active?.route ?: return
-    if (!route.drag?.anchors.contentEquals(routes[route.id]?.drag?.anchors)) cancel()
+    val previousImages = routePreviewImages
+    routePreviewImages = routes.values.mapNotNullTo(HashSet()) { it.drag?.preview?.image }
+    var removed = false
+    for (image in previousImages) {
+      if (releaseUnusedPreviewImage(image)) removed = true
+    }
+    val added = routePreviewImages.filterNot(previewImages::containsKey)
+    if (removed || added.isNotEmpty()) retryFailedPreviewImages()
+    added.forEach(::preparePreviewImage)
+    val drag = active ?: return
+    val route = drag.route ?: return
+    val updated = routes[route.id]
+    if (!route.drag?.anchorMarkerIds.contentEquals(updated?.drag?.anchorMarkerIds) ||
+      updated?.let(::resolveAnchors) != drag.anchors
+    ) cancel()
   }
 
   fun updateMarkers(markers: List<MapMarker>) {
     this.markers = markers
+    markerCoordinates = buildMap(markers.size) {
+      for (marker in markers) putIfAbsent(marker.id, marker.coordinate)
+    }
+    val drag = active ?: return
+    val route = drag.route ?: return
+    if (route.drag?.anchorMarkerIds != null && resolveAnchors(route) != drag.anchors) cancel()
+  }
+
+  /** A route with marker anchors can drag once every connected marker is present. */
+  private fun resolveAnchors(route: MapRoute): List<Coordinate>? {
+    val config = route.drag ?: return null
+    val ids = config.anchorMarkerIds ?: return config.anchors?.asList()
+    return ids.map { id -> markerCoordinates[id] ?: return null }
   }
 
   /** Markers and routes near `point` in display points, nearest first. */
@@ -184,9 +239,13 @@ internal class SurfaceDrag(
   /** Routes within the larger of `minRadius` and their slop: `hitSlop`, or 20 points for drags. */
   private fun routeIdsAt(point: PointF, forDrag: Boolean = false, minRadius: Double = 0.0): Array<String> {
     val candidates = routes.values.mapNotNull { route ->
-      if (forDrag && route.drag == null) return@mapNotNull null
       val radius = maxOf(route.hitSlop ?: if (forDrag) 20.0 else 0.0, minRadius)
       if (radius <= 0.0) return@mapNotNull null
+      if (forDrag) {
+        val config = route.drag ?: return@mapNotNull null
+        val available = config.anchorMarkerIds?.all { it in markerCoordinates } ?: (config.anchors != null)
+        if (!available) return@mapNotNull null
+      }
       val projected = FloatArray(route.coordinates.size * 2)
       for ((index, coordinate) in route.coordinates.withIndex()) {
         val pixel = project(coordinate) ?: return@mapNotNull null
@@ -211,20 +270,39 @@ internal class SurfaceDrag(
     dispatch(drag, phase)
   }
 
-  /** Requests every image the current previews use and drops the ones no longer used. */
-  private fun loadPreviewImages() {
-    val wanted = routes.values.mapNotNullTo(HashSet()) { it.drag?.preview?.image }
-    pinPreview?.image?.let(wanted::add)
-    if (wanted == previewImages.keys) return
-    previewImages = wanted.associateWith { previewImages[it] }
-    for (image in wanted) {
-      if (previewImages[image] != null) continue
-      MarkerImages.load(host.context, image) { result ->
-        val bitmap = result.getOrNull() ?: return@load
-        if (image in previewImages) {
-          previewImages = previewImages + (image to bitmap)
-          if (active != null) host.invalidate()
-        }
+  private fun releaseUnusedPreviewImage(source: MarkerImage): Boolean {
+    if (source in routePreviewImages || source == pinPreview?.image) return false
+    val entry = previewImages.remove(source) ?: return false
+    failedPreviewImages.remove(entry)
+    return true
+  }
+
+  private fun preparePreviewImage(source: MarkerImage) {
+    val entry = active?.image?.takeIf { it.source == source } ?: PreviewImage(source)
+    previewImages[source] = entry
+    loadPreviewImage(entry)
+  }
+
+  private fun retryFailedPreviewImages() {
+    // Loading can complete synchronously and mutate the set.
+    failedPreviewImages.toList().forEach(::loadPreviewImage)
+  }
+
+  private fun loadPreviewImage(entry: PreviewImage) {
+    if (entry.bitmap != null || entry.loading) return
+    failedPreviewImages.remove(entry)
+    entry.loading = true
+    MarkerImages.load(host.context, entry.source) { result ->
+      entry.loading = false
+      val configured = previewImages[entry.source] === entry
+      val isActive = active?.image === entry
+      if (!configured && !isActive) return@load
+      val bitmap = result.getOrNull()
+      if (bitmap == null) {
+        if (configured) failedPreviewImages.add(entry)
+      } else {
+        entry.bitmap = bitmap
+        if (isActive) host.invalidate()
       }
     }
   }
@@ -232,18 +310,15 @@ internal class SurfaceDrag(
   fun draw(canvas: Canvas) {
     val drag = active ?: return
     val point = drag.point
-    val anchors = drag.route?.drag?.anchors
-    if (!anchors.isNullOrEmpty()) {
+    if (drag.projectedAnchors.isNotEmpty()) {
       drag.path.rewind()
-      for (anchor in anchors) {
-        val start = project(anchor) ?: continue
-        drag.path.moveTo(start.x, start.y)
+      for (anchor in drag.projectedAnchors) {
+        drag.path.moveTo(anchor.x, anchor.y)
         drag.path.lineTo(point.x, point.y)
       }
       canvas.drawPath(drag.path, drag.stroke)
     }
-    val image = drag.preview?.image
-    val bitmap = image?.let { previewImages[it] }
+    val bitmap = drag.image?.bitmap
     if (bitmap == null) {
       canvas.drawCircle(point.x, point.y, density * 6, drag.fill)
     } else {
@@ -255,14 +330,21 @@ internal class SurfaceDrag(
   }
 
   private fun dispatch(drag: Drag, phase: MapDragPhase) {
+    val listener = onDrag ?: return
     val coordinate = unproject(drag.point) ?: return
     val markerIds = if (phase == MapDragPhase.END) markersNear(drag.point, dropRadius) else emptyArray()
-    emitDrag(MapDragEvent(phase, coordinate, drag.point.toMapPoint(), drag.route?.id, drag.routeIds, markerIds))
+    listener(MapDragEvent(phase, coordinate, drag.point.toMapPoint(), drag.route?.id, drag.routeIds, markerIds))
   }
 
   private fun PointF.toMapPoint() = MapPoint(x.toDouble() / density, y.toDouble() / density)
 
-  private fun PointF.lifted() = PointF(x, y - density * 32)
+  private fun PointF.offsetFor(preview: DragPreview?): PointF {
+    val offset = preview?.offset
+    return PointF(
+      (x + density * (offset?.x ?: 0.0)).toFloat(),
+      (y + density * (offset?.y ?: -32.0)).toFloat(),
+    )
+  }
 
   private companion object {
     const val DEFAULT_COLOR = 0xFF007AFF.toInt()

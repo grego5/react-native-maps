@@ -2,27 +2,57 @@ import CoreLocation
 import UIKit
 
 final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
+  private final class PreviewImage {
+    let key: MarkerImages.Key
+    var bitmap: UIImage?
+
+    init(key: MarkerImages.Key) {
+      self.key = key
+    }
+  }
+
   private struct Drag {
     let route: MapRoute?
+    let anchors: [Coordinate]
+    var projectedAnchors: [CGPoint]
     /// Every draggable route under the press, nearest first, fixed for the whole drag.
     let routeIds: [String]
     var point: CGPoint
     /// Chosen at drag start, so a preview-only route update never changes or cancels the drag.
     let preview: DragPreview?
+    let image: PreviewImage?
+  }
+
+  private final class PreviewOverlay: UIView {
+    var viewportChanged: (() -> Void)?
+    private var previousBounds = CGRect.null
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      guard bounds != previousBounds else { return }
+      previousBounds = bounds
+      viewportChanged?()
+    }
   }
 
   private weak var presenter: (any MapPresenter)?
   private let recognizer = UILongPressGestureRecognizer()
   private let tap = UITapGestureRecognizer()
+  private let overlay = PreviewOverlay()
   /// Connectors, the default circle, and the optional pin image.
   private let preview = CAShapeLayer()
   private let dot = CAShapeLayer()
   private let pinLayer = CALayer()
-  /// Preview images, loaded when previews change so a drag never waits on I/O. Nil while loading or failed.
-  private var previewImages = [MarkerImages.Key: UIImage?]()
+  private var pinOffset = CGSize.zero
+  /// Configured previews own these entries. An active drag retains its entry separately.
+  private var previewImages: [MarkerImages.Key: PreviewImage] = [:]
+  private var routePreviewImages: Set<MarkerImages.Key> = []
   private var routes: [MapRoute] = []
   /// Markers in input order, for drop and query hits.
   private var markers: [MapMarker] = []
+  private var markerCoordinates: [String: Coordinate] = [:]
+  /// The delegate's hit result for the current long-press recognition attempt.
+  private var acceptedRouteIds: [String]?
   /// Display points around the drop point searched for markers on `.end`.
   var dropRadius: Double = 0
   private var active: Drag?
@@ -36,7 +66,13 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   }
   /// Styles a standalone pin drag; route drags use their route's `drag.preview`.
   var pinPreview: DragPreview? {
-    didSet { loadPreviewImages() }
+    didSet {
+      let previous = oldValue?.image.map(MarkerImages.Key.init)
+      let key = pinPreview?.image.map(MarkerImages.Key.init)
+      guard previous != key else { return }
+      if let previous { releaseUnusedPreviewImage(previous) }
+      if let key { preparePreviewImage(key) }
+    }
   }
   var onDrag: ((MapDragEvent) -> Void)?
   var onTap: ((MapTap) -> Void)?
@@ -65,22 +101,33 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     }
     preview.fillColor = nil
     preview.lineCap = .round
-    preview.zPosition = 1
-    dot.zPosition = 1
-    pinLayer.zPosition = 1
+    dot.bounds = CGRect(x: 0, y: 0, width: 12, height: 12)
+    dot.path = UIBezierPath(ovalIn: dot.bounds).cgPath
+    dot.isHidden = true
     pinLayer.isHidden = true
-    presenter.view.layer.addSublayer(preview)
-    presenter.view.layer.addSublayer(dot)
-    presenter.view.layer.addSublayer(pinLayer)
+    overlay.frame = presenter.view.bounds
+    overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    overlay.isUserInteractionEnabled = false
+    overlay.clipsToBounds = true
+    overlay.layer.zPosition = 1
+    overlay.layer.addSublayer(preview)
+    overlay.layer.addSublayer(dot)
+    overlay.layer.addSublayer(pinLayer)
+    overlay.viewportChanged = { [weak self] in self?.viewportChanged() }
+    presenter.view.addSubview(overlay)
   }
 
   func updateRoutes(_ routes: [MapRoute]) {
     self.routes = routes
-    loadPreviewImages()
-    if let route = active?.route {
+    acceptedRouteIds = nil
+    let previousImages = routePreviewImages
+    routePreviewImages = Set(routes.compactMap { $0.drag?.preview?.image.map(MarkerImages.Key.init) })
+    for key in previousImages where !routePreviewImages.contains(key) { releaseUnusedPreviewImage(key) }
+    for key in routePreviewImages where !previousImages.contains(key) { preparePreviewImage(key) }
+    if let drag = active, let route = drag.route {
       guard let updated = routes.first(where: { $0.id == route.id }),
-            let anchors = updated.drag?.anchors, let previous = route.drag?.anchors,
-            sameRouteGeometry(anchors, previous) else {
+            updated.drag?.anchorMarkerIds == route.drag?.anchorMarkerIds,
+            let anchors = resolveAnchors(updated), sameRouteGeometry(anchors, drag.anchors) else {
         cancel()
         return
       }
@@ -97,6 +144,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   }
 
   func cancel() {
+    acceptedRouteIds = nil
     finish(.cancel)
     recognizer.isEnabled = false
     recognizer.isEnabled = true
@@ -108,9 +156,8 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     presenter?.view.removeGestureRecognizer(tap)
     presenter?.onCamera = nil
     presenter?.onSDKTap = nil
-    preview.removeFromSuperlayer()
-    dot.removeFromSuperlayer()
-    pinLayer.removeFromSuperlayer()
+    overlay.viewportChanged = nil
+    overlay.removeFromSuperview()
     onDrag = nil
     onTap = nil
     onCamera = nil
@@ -118,7 +165,13 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     if gestureRecognizer === tap { return active == nil }
-    return !cameraMoving && (pinEnabled || route(at: gestureRecognizer.location(in: presenter?.view)) != nil)
+    acceptedRouteIds = nil
+    guard let presenter, !cameraMoving else { return false }
+    if pinEnabled { return true }
+    let routeIds = dragRouteIds(at: gestureRecognizer.location(in: presenter.view), presenter: presenter)
+    guard !routeIds.isEmpty else { return false }
+    acceptedRouteIds = routeIds
+    return true
   }
 
   func gestureRecognizer(
@@ -157,49 +210,106 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   @objc private func handle(_ gesture: UILongPressGestureRecognizer) {
     guard let presenter else { return }
     let finger = gesture.location(in: presenter.view)
-    let point = CGPoint(x: finger.x, y: finger.y - 32)
     switch gesture.state {
     case .began:
+      let accepted = acceptedRouteIds
+      acceptedRouteIds = nil
       guard gesture.numberOfTouches == 1, !cameraMoving else { return }
-      let routeIds = routeHits(routes: routes, near: finger, forDrag: true, project: presenter.project)
+      let routeIds = accepted ?? dragRouteIds(at: finger, presenter: presenter)
       let route = routeIds.first.flatMap { id in routes.first { $0.id == id } }
       guard route != nil || pinEnabled else { return }
+      let anchors = route.flatMap(resolveAnchors) ?? []
+      let preview = route != nil ? route?.drag?.preview : pinPreview
       let restore = presenter.suspendCameraGestures()
       guard recognizer.state == .began, !cameraMoving else {
         restore()
         return
       }
       restoreCameraGestures = restore
-      let drag = Drag(route: route, routeIds: routeIds, point: point, preview: route != nil ? route?.drag?.preview : pinPreview)
+      let image = preview?.image.flatMap { previewImages[MarkerImages.Key($0)] }
+      let drag = Drag(
+        route: route, anchors: anchors, projectedAnchors: anchors.map { presenter.project($0.location) },
+        routeIds: routeIds, point: offsetPoint(finger, preview: preview), preview: preview, image: image
+      )
       active = drag
       style(for: drag.preview)
+      displayPin(for: drag)
       draw(drag)
       emit(drag, phase: .start)
     case .changed:
       guard gesture.numberOfTouches == 1 else { cancel(); return }
       guard var drag = active else { return }
-      drag.point = point
+      drag.point = offsetPoint(finger, preview: drag.preview)
       active = drag
       draw(drag)
       emit(drag, phase: .move)
     case .ended:
-      active?.point = point
+      acceptedRouteIds = nil
+      if let drag = active { active?.point = offsetPoint(finger, preview: drag.preview) }
       finish(.end)
     case .cancelled, .failed:
+      acceptedRouteIds = nil
       finish(.cancel)
     default:
       break
     }
   }
 
-  private func route(at point: CGPoint) -> MapRoute? {
-    guard let presenter else { return nil }
-    let id = routeHits(routes: routes, near: point, forDrag: true, project: presenter.project).first
-    return routes.first { $0.id == id }
+  private func dragRouteIds(at point: CGPoint, presenter: any MapPresenter) -> [String] {
+    let draggable = routes.filter { route in
+      guard let config = route.drag else { return false }
+      return config.anchorMarkerIds?.allSatisfy { markerCoordinates[$0] != nil } ?? (config.anchors != nil)
+    }
+    return routeHits(routes: draggable, near: point, forDrag: true, project: presenter.project)
+  }
+
+  private func viewportChanged() {
+    acceptedRouteIds = nil
+    guard let presenter, var drag = active else { return }
+    guard !overlay.bounds.isEmpty else {
+      cancel()
+      return
+    }
+    drag.projectedAnchors = drag.anchors.map { presenter.project($0.location) }
+    active = drag
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    preview.frame = overlay.bounds
+    CATransaction.commit()
+    draw(drag)
+  }
+
+  private func offsetPoint(_ finger: CGPoint, preview: DragPreview?) -> CGPoint {
+    let offset = preview?.offset
+    return CGPoint(x: finger.x + CGFloat(offset?.x ?? 0), y: finger.y + CGFloat(offset?.y ?? -32))
   }
 
   func updateMarkers(_ markers: [MapMarker]) {
     self.markers = markers
+    markerCoordinates.removeAll(keepingCapacity: true)
+    for marker in markers where markerCoordinates[marker.id] == nil {
+      markerCoordinates[marker.id] = marker.coordinate
+    }
+    acceptedRouteIds = nil
+    if let drag = active, let route = drag.route, route.drag?.anchorMarkerIds != nil {
+      guard let anchors = resolveAnchors(route), sameRouteGeometry(anchors, drag.anchors) else {
+        cancel()
+        return
+      }
+    }
+  }
+
+  /// A route with marker anchors can drag once every connected marker is present.
+  private func resolveAnchors(_ route: MapRoute) -> [Coordinate]? {
+    guard let config = route.drag else { return nil }
+    guard let ids = config.anchorMarkerIds else { return config.anchors }
+    var anchors: [Coordinate] = []
+    anchors.reserveCapacity(ids.count)
+    for id in ids {
+      guard let coordinate = markerCoordinates[id] else { return nil }
+      anchors.append(coordinate)
+    }
+    return anchors
   }
 
   /// Markers and routes near `point` in display points, nearest first.
@@ -232,24 +342,35 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     let restore = restoreCameraGestures
     restoreCameraGestures = nil
     restore?()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
     preview.path = nil
-    dot.path = nil
+    dot.isHidden = true
     pinLayer.isHidden = true
     pinLayer.contents = nil
+    CATransaction.commit()
     emit(drag, phase: phase)
   }
 
-  /// Requests every image the current previews use and drops the ones no longer used.
-  private func loadPreviewImages() {
-    var wanted = Set(routes.compactMap { $0.drag?.preview?.image.map(MarkerImages.Key.init) })
-    if let image = pinPreview?.image { wanted.insert(MarkerImages.Key(image)) }
-    guard wanted != Set(previewImages.keys) else { return }
-    previewImages = previewImages.filter { wanted.contains($0.key) }
-    for key in wanted where previewImages[key] == nil {
-      previewImages[key] = .some(nil)
-      MarkerImages.shared.load(key) { [weak self] result in
-        guard let self, self.previewImages[key] != nil, let image = try? result.get() else { return }
-        self.previewImages[key] = image
+  private func releaseUnusedPreviewImage(_ key: MarkerImages.Key) {
+    if !routePreviewImages.contains(key), pinPreview?.image.map(MarkerImages.Key.init) != key {
+      previewImages.removeValue(forKey: key)
+    }
+  }
+
+  private func preparePreviewImage(_ key: MarkerImages.Key) {
+    guard previewImages[key] == nil else { return }
+    if let retained = active?.image, retained.key == key {
+      previewImages[key] = retained
+      return
+    }
+    let entry = PreviewImage(key: key)
+    previewImages[key] = entry
+    MarkerImages.shared.load(key) { [weak self, weak entry] result in
+      guard let self, let entry, let image = try? result.get() else { return }
+      entry.bitmap = image
+      if let drag = self.active, drag.image === entry {
+        self.displayPin(for: drag)
       }
     }
   }
@@ -258,6 +379,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     let color = preview?.strokeColor.map(parseHexColor) ?? UIColor.systemBlue
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    self.preview.frame = overlay.bounds
     self.preview.strokeColor = color.cgColor
     self.preview.lineWidth = CGFloat(preview?.strokeWidth ?? 3)
     self.preview.lineDashPattern = preview?.dashPattern?.map { NSNumber(value: $0) }
@@ -266,40 +388,54 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   }
 
   private func draw(_ drag: Drag) {
-    guard let presenter else { return }
-    let path = UIBezierPath()
-    for anchor in drag.route?.drag?.anchors ?? [] {
-      path.move(to: presenter.project(anchor.location))
-      path.addLine(to: drag.point)
-    }
-    let image = drag.preview?.image.flatMap { previewImages[MarkerImages.Key($0)] ?? nil }
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    preview.frame = presenter.view.bounds
-    preview.path = path.cgPath
-    dot.frame = presenter.view.bounds
-    if let image {
-      let anchor = drag.preview?.anchor
-      let size = image.size
-      pinLayer.contents = image.cgImage
-      pinLayer.contentsScale = image.scale
-      pinLayer.frame = CGRect(
-        x: drag.point.x - CGFloat(anchor?.x ?? 0.5) * size.width,
-        y: drag.point.y - CGFloat(anchor?.y ?? 1) * size.height,
-        width: size.width, height: size.height
-      )
-      pinLayer.isHidden = false
-      dot.path = nil
-    } else {
-      pinLayer.isHidden = true
-      dot.path = UIBezierPath(arcCenter: drag.point, radius: 6, startAngle: 0, endAngle: 2 * .pi, clockwise: true).cgPath
+    if !drag.projectedAnchors.isEmpty {
+      let path = UIBezierPath()
+      for anchor in drag.projectedAnchors {
+        path.move(to: anchor)
+        path.addLine(to: drag.point)
+      }
+      preview.path = path.cgPath
     }
+    positionPin(at: drag.point)
     CATransaction.commit()
   }
 
+  private func displayPin(for drag: Drag) {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    if let image = drag.image?.bitmap {
+      let anchor = drag.preview?.anchor
+      let size = image.size
+      pinOffset = CGSize(
+        width: (0.5 - CGFloat(anchor?.x ?? 0.5)) * size.width,
+        height: (0.5 - CGFloat(anchor?.y ?? 1)) * size.height
+      )
+      pinLayer.contents = image.cgImage
+      pinLayer.contentsScale = image.scale
+      pinLayer.bounds = CGRect(origin: .zero, size: size)
+      pinLayer.isHidden = false
+      dot.isHidden = true
+    } else {
+      pinLayer.isHidden = true
+      dot.isHidden = false
+    }
+    positionPin(at: drag.point)
+    CATransaction.commit()
+  }
+
+  private func positionPin(at point: CGPoint) {
+    if pinLayer.isHidden {
+      dot.position = point
+    } else {
+      pinLayer.position = CGPoint(x: point.x + pinOffset.width, y: point.y + pinOffset.height)
+    }
+  }
+
   private func emit(_ drag: Drag, phase: MapDragPhase) {
-    guard let presenter else { return }
-    onDrag?(MapDragEvent(
+    guard let presenter, let onDrag else { return }
+    onDrag(MapDragEvent(
       phase: phase, coordinate: presenter.unproject(drag.point).mapCoordinate,
       point: MapPoint(x: drag.point.x, y: drag.point.y), routeId: drag.route?.id,
       routeIds: drag.routeIds, markerIds: phase == .end ? markersNear(drag.point, radius: dropRadius) : []

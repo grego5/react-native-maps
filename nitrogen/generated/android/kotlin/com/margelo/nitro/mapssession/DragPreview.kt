@@ -32,7 +32,10 @@ data class DragPreview(
   val image: MarkerImage?,
   @DoNotStrip
   @Keep
-  val anchor: MapPoint?
+  val anchor: MapPoint?,
+  @DoNotStrip
+  @Keep
+  val offset: MapPoint?
 ) {
   /* primary constructor */
 
@@ -44,6 +47,7 @@ data class DragPreview(
       && Objects.deepEquals(this.dashPattern, other.dashPattern)
       && Objects.deepEquals(this.image, other.image)
       && Objects.deepEquals(this.anchor, other.anchor)
+      && Objects.deepEquals(this.offset, other.offset)
   }
 
   override fun hashCode(): Int {
@@ -52,7 +56,8 @@ data class DragPreview(
       strokeWidth,
       dashPattern,
       image,
-      anchor
+      anchor,
+      offset
     ).contentDeepHashCode()
   }
 
@@ -64,8 +69,8 @@ data class DragPreview(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(strokeColor: String?, strokeWidth: Double?, dashPattern: DoubleArray?, image: MarkerImage?, anchor: MapPoint?): DragPreview {
-      return DragPreview(strokeColor, strokeWidth, dashPattern, image, anchor)
+    private fun fromCpp(strokeColor: String?, strokeWidth: Double?, dashPattern: DoubleArray?, image: MarkerImage?, anchor: MapPoint?, offset: MapPoint?): DragPreview {
+      return DragPreview(strokeColor, strokeWidth, dashPattern, image, anchor, offset)
     }
   }
 }

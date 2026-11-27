@@ -53,7 +53,9 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   var pinDragEnabled: Bool?
   var pinDragPreview: DragPreview?
   var dropRadius: Double?
-  var onDrag: ((MapDragEvent) -> Void)?
+  var onDrag: ((MapDragEvent) -> Void)? {
+    didSet { drag?.onDrag = onDrag }
+  }
   var view: UIView { host }
 
   override init() {
@@ -80,7 +82,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
       if let presenter {
         let drag = MapDragGesture(presenter: presenter)
         self.drag = drag
-        drag.onDrag = { [weak self] event in self?.onDrag?(event) }
+        drag.onDrag = onDrag
         drag.onCamera = { [weak self, weak presenter] phase in
           guard let self, let presenter, self.presenter === presenter, self.host.window != nil else { return }
           self.onCameraMove?(MapCameraEvent(phase: phase, camera: presenter.camera))

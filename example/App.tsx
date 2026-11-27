@@ -88,6 +88,10 @@ const coordinates = [
   { latitude: 40.7, longitude: -120.95 },
   { latitude: 43.252, longitude: -126.453 },
 ];
+const routeMarkers: MapMarker[] = [
+  startMarker,
+  { id: 'finish', coordinate: coordinates[2], title: 'Route finish' },
+];
 const initialCamera: MapCamera = { center: start, zoom: 6 };
 const sheetPadding: EdgePadding = { top: 40, right: 20, bottom: 200, left: 20 };
 const initialFit: InitialFit = { coordinates, padding: sheetPadding, maxZoom: 15 };
@@ -100,8 +104,8 @@ const describeCamera = ({ center, zoom }: MapCamera) =>
 const routePreview: DragPreview = {
   strokeColor: '#FF3B30',
   strokeWidth: 4,
-  dashPattern: [6, 4],
   image: pin,
+  offset: { x: 8, y: -44 },
 };
 const pinDragPreview: DragPreview = {
   strokeColor: '#5856D6',
@@ -116,7 +120,7 @@ const routes: MapRoute[] = [
     strokeColor: '#FF9500',
     strokeWidth: 5,
     zIndex: 1,
-    drag: { anchors: [start], preview: routePreview },
+    drag: { anchorMarkerIds: ['start', 'finish'], preview: routePreview },
   },
   // Overlaps `route`, so a drag on the shared line reports both IDs.
   {
@@ -176,7 +180,7 @@ function MapDemo() {
   const [buildings, setBuildings] = useState(true);
   const [indoors, setIndoors] = useState(true);
   // Markers and routes
-  const [markers, setMarkers] = useState([startMarker]);
+  const [markers, setMarkers] = useState(routeMarkers);
   const [dashed, setDashed] = useState(true);
   // Events
   const [tapEvent, setTapEvent] = useState('none');
@@ -399,7 +403,7 @@ function MapDemo() {
                 <Row>
                   <Button
                     title="Show stack"
-                    onPress={() => setMarkers([startMarker, ...stackMarkers])}
+                    onPress={() => setMarkers([...routeMarkers, ...stackMarkers])}
                   />
                   <Button
                     title="Move all"
@@ -442,7 +446,7 @@ function MapDemo() {
                     }
                   />
                   <Button title="Clear demo pins" onPress={() => setMarkers([])} />
-                  <Button title="Restore" onPress={() => setMarkers([startMarker])} />
+                  <Button title="Restore" onPress={() => setMarkers(routeMarkers)} />
                 </Row>
               </>
             )}

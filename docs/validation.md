@@ -75,7 +75,9 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 
 **Routes**
 - [ ] The green connector draws 8-point dashes with 6-point gaps, and the toggle switches it between solid and dashed in place (all; G-i rescales on idle).
-- [ ] Long-pressing the orange route draws red dashed connectors and the bundled pin at the lifted point; a pin drag draws the pin preview (all).
+- [ ] Long-pressing the orange route draws solid red connectors from the start and finish markers to the bundled pin, 8 points right of and 44 points above the finger. A standalone pin drag uses the default 32-point lift (all).
+- [ ] Drag the preview past the map edges and across the controls below it. The connectors, preview image, and default dot are clipped at the map viewport (all).
+- [ ] Move all shifts the origins of the next orange route drag. Clear demo pins disables the orange route drag and Restore enables it again. Moving or removing a connected marker during a drag cancels the preview (all).
 - [ ] A drag on the shared orange and purple line reports both route IDs on every phase, and a drop near markers lists them on `end` only (all).
 - [ ] Camera movement, a second finger, and detach cancel a drag, and a tap right after works normally (all).
 
@@ -85,5 +87,7 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Detach map and Attach map restore readiness, features, and events (all).
 
 Coverage for the route planner parity work (tasks 02 to 12): Android device checks ran for split feature props (task 02), options (task 03), and camera state and events (task 04) on a Samsung SM-G998U. Every later checklist item is not run on any provider: no Android device was available and no Mac was available for iOS. The camera math has JVM unit tests, and the same cases passed for the Swift math compiled on Windows.
+
+The straight-cord update was checked on an Android phone. The two marker connectors met at the offset preview image. Clearing the markers fell back to the overlapping coordinate-anchored route, and restoring the markers re-enabled the marker-anchored route. A standalone pin drag and a tap after release also worked. Moving an anchor during an active drag and iOS runtime behavior remain unverified for this update.
 
 Before the repository move, Android emulator checks covered SDK and image preparation, readiness and rendering, marker display and taps, route taps, projection, snapshots, reattachment, and drag and cancellation behavior. Both iOS example configurations built for the simulator. MapKit simulator checks covered readiness, projection, route and pin drags, and a normal tap after dragging. MapKit panning and complete rendering, and Google Maps iOS gestures, still need runtime verification. The MapKit simulator camera also stayed stationary during swipes in an SDK-only control.

@@ -28,16 +28,21 @@ export interface DragPreview {
   strokeColor?: string;
   /** Connector width in display points. Defaults to 3. */
   strokeWidth?: number;
-  /** Connector dash and gap lengths in display points. Omitted draws solid connectors. */
+  /** Dash and gap lengths in display points for simple straight connectors. Omitted draws solid connectors. */
   dashPattern?: number[];
   /** Replaces the default 6-point circle. */
   image?: MarkerImage;
   /** The image point placed on the lifted point, as fractions of the image size. Defaults to `{ x: 0.5, y: 1 }`. */
   anchor?: MapPoint;
+  /** Offset from the finger in display points. Defaults to `{ x: 0, y: -32 }`. */
+  offset?: MapPoint;
 }
 
 export interface RouteDrag {
-  anchors: Coordinate[];
+  /** Fixed connector origins. Set either anchors or anchorMarkerIds. */
+  anchors?: Coordinate[];
+  /** IDs of the markers whose coordinates supply the connector origins. */
+  anchorMarkerIds?: string[];
   preview?: DragPreview;
 }
 

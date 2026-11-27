@@ -94,6 +94,10 @@ class HybridMapSurface @JvmOverloads constructor(
   override var pinDragPreview: DragPreview? = null
   override var dropRadius: Double? = null
   override var onDrag: ((event: MapDragEvent) -> Unit)? = null
+    set(value) {
+      field = value
+      host?.drag?.onDrag = value
+    }
 
   override val view: View
     get() {
@@ -587,21 +591,28 @@ class HybridMapSurface @JvmOverloads constructor(
         map?.projection?.fromScreenLocation(Point(point.x.roundToInt(), point.y.roundToInt()))?.toCoordinate()
       },
       dispatchToMap = { event -> super.dispatchTouchEvent(event) },
-      emitDrag = { event -> onDrag?.invoke(event) },
       emitTap = { event -> onTap?.invoke(event) },
-    )
+    ).apply { onDrag = this@HybridMapSurface.onDrag }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
       drag.dispatchTouch(event)
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
       super.onLayout(changed, left, top, right, bottom)
+      if (changed) drag.viewportChanged()
       applyInitialFit()
     }
 
     override fun dispatchDraw(canvas: Canvas) {
       super.dispatchDraw(canvas)
-      drag.draw(canvas)
+      if (!drag.isCapturing) return
+      val saved = canvas.save()
+      canvas.clipRect(0, 0, width, height)
+      try {
+        drag.draw(canvas)
+      } finally {
+        canvas.restoreToCount(saved)
+      }
     }
 
     override fun onAttachedToWindow() {

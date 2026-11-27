@@ -11,6 +11,7 @@ Add a second route drag preview style, where the route itself peels off the map 
 - At first the pressed section stretches toward the finger as a soft curve. It moves less than the finger, so the pull meets resistance.
 - Past a tension threshold, the section lets go of the next joint on each side. That joint's stretch of route lifts off its original position and joins the pulled section.
 - Each further release peels one more joint, until the release reaches the route's drag anchors. From then on, the two pulled lines stretch freely, as the `'lines'` preview does.
+- Use connected marker positions and significant curve peaks as stops. A peak can release when the neighboring held spans can form a straight line. As the finger moves closer, shorten the free cord so it stays smooth instead of buckling into a zigzag.
 
 API:
 
@@ -22,9 +23,9 @@ API:
 
 ## Decisions
 
-- Peeling never goes past the drag anchors (`RouteDrag.anchors`), which are the route's stops. Joints of a decoded polyline are geometry, not stops.
+- Peeling never goes past the drag anchors, supplied by `RouteDrag.anchors` or resolved from `RouteDrag.anchorMarkerIds`. Decoded joints provide the geometry for finding intermediate curve peaks.
 - Visual only. Drag events, coordinates, `routeIds`, `markerIds`, and the drop are the same as for `'lines'`.
-- The peeled section draws with the route's own `strokeColor`, `strokeWidth`, and `dashPattern`, so it reads as the same line. The preview's `strokeColor`, `strokeWidth`, and `dashPattern` are ignored for `'peel'`. The preview `image` and `anchor` still mark the finger.
+- The peeled section is solid and uses the route's `strokeColor` and `strokeWidth`. The untouched route sections keep their route style. `DragPreview.dashPattern` applies only to the simple `'lines'` variant. The preview `image` and `anchor` still mark the drag point.
 
 ## Non-goals
 
@@ -48,14 +49,14 @@ API:
 - `'lines'` draws exactly as task 11 left it.
 - Camera gestures stay suspended during a drag, so screen positions of route joints do not change while one is active.
 - A drag cancels when its route's anchors change (`updateRoutes`). A route geometry change during a peel drag also cancels it, because the projected joints are no longer valid.
-- The 32-point lift, the 400 ms long-press delay, and hit testing are unchanged.
+- Use the configured preview offset, including the default 32-point lift. Keep the 400 ms long-press delay and hit testing.
 
 ## Model
 
 The model is a pure module per platform, mirrored like `CameraMath`: `android/.../PeelPreview.kt` and `ios/PeelPreview.swift`. It works in screen points with no SDK calls.
 
 1. **Start.**
-   - Input: the projected route joints `P[0..n]`, the press point, the drag anchors mapped once to their nearest joint indices, and the options.
+   - Input: the projected route joints `P[0..n]`, the press point, the resolved drag anchors mapped once to their nearest joint indices, and the options.
    - Find the segment `k..k+1` nearest the press, and the grab point `G` on it.
    - The left limit is the largest anchor index `<= k`, or 0 when there is none. The right limit is the smallest anchor index `>= k + 1`, or `n`.
    - Held joint `L` is the largest index `<= k`, but not below the left limit, whose distance from `G` is at least `jointSpacing`. Use the left limit when no joint qualifies. Held joint `R` mirrors this on the right.
@@ -65,7 +66,7 @@ The model is a pure module per platform, mirrored like `CameraMath`: `android/..
    - `P[L]` and `P[R]` are pinned. The grab particle is driven by the finger.
 3. **Step**, at 120 Hz fixed steps:
    - The grab target is `G + (finger − G) × (1 − resistance)`. The grab particle moves to it.
-   - Integrate with Verlet, with damping 0.9 per step, then 8 passes of distance constraints. Links may stretch but not compress below their rest length.
+   - Integrate with Verlet, with damping 0.9 per step, then 8 passes of distance constraints. Shorten the free spans as the grab target returns toward the held joints. Use the shortened lengths for the constraints so surplus length cannot force the cord to buckle. Keep the original rest lengths for release thresholds.
 4. **Release.**
    - After each step, check the link next to `L`. If it exceeds `releaseStretch` × its rest length and `L` is above the left limit, move `L` outward to the next joint at least `jointSpacing` from the old `L`, clamped to the left limit.
    - Insert the passed joints as new particles at their original positions, linked with their original lengths, so they visibly lift off. Resample to keep at most 64 particles. Mirror this for `R`.
@@ -96,9 +97,9 @@ The model is a pure module per platform, mirrored like `CameraMath`: `android/..
    - iOS: a `CADisplayLink` in `MapDragGesture`, with the same rules. Invalidate it in `finish` and `close`.
    - Feed the finger position from touch moves. Do not run the model inside touch handling.
 5. Drawing:
-   - Android draws the particle polyline in `draw()` with a per-drag `Paint` built from the route's style, including `DashPathEffect` for its `dashPattern`. Reuse one `Path`.
-   - iOS sets the particle path on the `preview` layer, styled from the route.
-   - Both draw the preview image or the default circle at the finger, as for `'lines'`.
+   - Android draws the particle polyline in `draw()` as a solid stroke with the route's color and width. Reuse one `Path`.
+   - iOS sets a solid particle path on the `preview` layer with the route's color and width.
+   - Both draw the preview image or the default circle at the offset drag point and clip the full preview to the map viewport.
 6. Tests:
    - JUnit `PeelPreviewTest`:
      - joint selection skips joints closer than `jointSpacing`;
@@ -127,6 +128,7 @@ The model is a pure module per platform, mirrored like `CameraMath`: `android/..
 - Device, each provider:
   - a short pull bends the pressed section toward the finger with visible lag;
   - pulling further releases joints one at a time, outward, and each released stretch lifts off its original place;
+  - approaching the held joints shortens the free spans without a zigzag, and releasing a curve peak allows the neighboring spans to straighten;
   - releases stop at the anchors, then both lines stretch straight to the finger;
   - the original route is complete again after `end` and after `cancel`;
   - a `'lines'` route still draws as before;

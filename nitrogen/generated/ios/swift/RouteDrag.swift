@@ -18,13 +18,31 @@ public extension RouteDrag {
   /**
    * Create a new instance of `RouteDrag`.
    */
-  init(anchors: [Coordinate], preview: DragPreview?) {
-    self.init({ () -> bridge.std__vector_Coordinate_ in
-      var __vector = bridge.create_std__vector_Coordinate_(anchors.count)
-      for __item in anchors {
-        __vector.push_back(__item)
+  init(anchors: [Coordinate]?, anchorMarkerIds: [String]?, preview: DragPreview?) {
+    self.init({ () -> bridge.std__optional_std__vector_Coordinate__ in
+      if let __unwrappedValue = anchors {
+        return bridge.create_std__optional_std__vector_Coordinate__({ () -> bridge.std__vector_Coordinate_ in
+          var __vector = bridge.create_std__vector_Coordinate_(__unwrappedValue.count)
+          for __item in __unwrappedValue {
+            __vector.push_back(__item)
+          }
+          return __vector
+        }())
+      } else {
+        return .init()
       }
-      return __vector
+    }(), { () -> bridge.std__optional_std__vector_std__string__ in
+      if let __unwrappedValue = anchorMarkerIds {
+        return bridge.create_std__optional_std__vector_std__string__({ () -> bridge.std__vector_std__string_ in
+          var __vector = bridge.create_std__vector_std__string_(__unwrappedValue.count)
+          for __item in __unwrappedValue {
+            __vector.push_back(std.string(__item))
+          }
+          return __vector
+        }())
+      } else {
+        return .init()
+      }
     }(), { () -> bridge.std__optional_DragPreview_ in
       if let __unwrappedValue = preview {
         return bridge.create_std__optional_DragPreview_(__unwrappedValue)
@@ -35,8 +53,27 @@ public extension RouteDrag {
   }
 
   @inline(__always)
-  var anchors: [Coordinate] {
-    return self.__anchors.map({ __item in __item })
+  var anchors: [Coordinate]? {
+    return { () -> [Coordinate]? in
+      if bridge.has_value_std__optional_std__vector_Coordinate__(self.__anchors) {
+        let __unwrapped = bridge.get_std__optional_std__vector_Coordinate__(self.__anchors)
+        return __unwrapped.map({ __item in __item })
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var anchorMarkerIds: [String]? {
+    return { () -> [String]? in
+      if bridge.has_value_std__optional_std__vector_std__string__(self.__anchorMarkerIds) {
+        let __unwrapped = bridge.get_std__optional_std__vector_std__string__(self.__anchorMarkerIds)
+        return __unwrapped.map({ __item in String(__item) })
+      } else {
+        return nil
+      }
+    }()
   }
   
   @inline(__always)

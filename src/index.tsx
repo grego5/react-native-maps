@@ -32,7 +32,10 @@ export type { MapDragEvent, MapDragPhase, MapFeatureHits, MapPoint, MapPoiTap, M
 export type ImageSource = MarkerImage | ImageRequireSource;
 export type MapMarker = Omit<NativeMapMarker, 'image'> & { image?: ImageSource };
 export type DragPreview = Omit<NativeDragPreview, 'image'> & { image?: ImageSource };
-export type RouteDrag = Omit<NativeRouteDrag, 'preview'> & { preview?: DragPreview };
+export type RouteDrag = (
+  | { anchors: NonNullable<NativeRouteDrag['anchors']>; anchorMarkerIds?: never }
+  | { anchorMarkerIds: NonNullable<NativeRouteDrag['anchorMarkerIds']>; anchors?: never }
+) & { preview?: DragPreview };
 export type RouteAppearance = Omit<NativeRouteAppearance, 'drag'> & { drag?: RouteDrag };
 export type MapRoute = Omit<NativeMapRoute, 'drag'> & { drag?: RouteDrag };
 
@@ -169,6 +172,10 @@ function validatePreview(preview: NativeDragPreview) {
   validateStroke(preview);
   validateImage(preview.image);
   validateAnchor(preview.anchor);
+  const offset = preview.offset;
+  if (offset && !(Number.isFinite(offset.x) && Number.isFinite(offset.y))) {
+    throw new Error('Drag preview offset must be finite');
+  }
   return preview;
 }
 
@@ -189,8 +196,15 @@ function validateRoutes(routes: NativeMapRoute[]) {
     if (route.coordinates.length < 2) throw new Error('A route needs at least two coordinates');
     route.coordinates.forEach(validateCoordinate);
     if (route.drag) {
-      if (route.drag.anchors.length === 0) throw new Error('A draggable route needs an anchor');
-      route.drag.anchors.forEach(validateCoordinate);
+      const { anchors, anchorMarkerIds } = route.drag;
+      if (anchors !== undefined && anchorMarkerIds === undefined && anchors.length > 0) {
+        anchors.forEach(validateCoordinate);
+      } else if (anchorMarkerIds === undefined || anchors !== undefined || anchorMarkerIds.length === 0) {
+        throw new Error('A draggable route needs either anchors or anchorMarkerIds');
+      } else if (anchorMarkerIds.some((id) => typeof id !== 'string' || id.length === 0) ||
+                 new Set(anchorMarkerIds).size !== anchorMarkerIds.length) {
+        throw new Error('Drag anchor marker IDs must be nonempty and unique');
+      }
       if (route.drag.preview) validatePreview(route.drag.preview);
     }
     validateStroke(route);

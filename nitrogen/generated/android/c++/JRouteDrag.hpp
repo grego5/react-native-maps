@@ -43,10 +43,12 @@ namespace margelo::nitro::mapssession {
       static const auto clazz = javaClassStatic();
       static const auto fieldAnchors = clazz->getField<jni::JArrayClass<JCoordinate>>("anchors");
       jni::local_ref<jni::JArrayClass<JCoordinate>> anchors = this->getFieldValue(fieldAnchors);
+      static const auto fieldAnchorMarkerIds = clazz->getField<jni::JArrayClass<jni::JString>>("anchorMarkerIds");
+      jni::local_ref<jni::JArrayClass<jni::JString>> anchorMarkerIds = this->getFieldValue(fieldAnchorMarkerIds);
       static const auto fieldPreview = clazz->getField<JDragPreview>("preview");
       jni::local_ref<JDragPreview> preview = this->getFieldValue(fieldPreview);
       return RouteDrag(
-        [&](auto&& __input) {
+        anchors != nullptr ? std::make_optional([&](auto&& __input) {
           size_t __size = __input->size();
           std::vector<Coordinate> __vector;
           __vector.reserve(__size);
@@ -55,7 +57,17 @@ namespace margelo::nitro::mapssession {
             __vector.push_back(__element->toCpp());
           }
           return __vector;
-        }(anchors),
+        }(anchors)) : std::nullopt,
+        anchorMarkerIds != nullptr ? std::make_optional([&](auto&& __input) {
+          size_t __size = __input->size();
+          std::vector<std::string> __vector;
+          __vector.reserve(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            auto __element = __input->getElement(__i);
+            __vector.push_back(__element->toStdString());
+          }
+          return __vector;
+        }(anchorMarkerIds)) : std::nullopt,
         preview != nullptr ? std::make_optional(preview->toCpp()) : std::nullopt
       );
     }
@@ -66,12 +78,12 @@ namespace margelo::nitro::mapssession {
      */
     [[maybe_unused]]
     static jni::local_ref<JRouteDrag::javaobject> fromCpp(const RouteDrag& value) {
-      using JSignature = JRouteDrag(jni::alias_ref<jni::JArrayClass<JCoordinate>>, jni::alias_ref<JDragPreview>);
+      using JSignature = JRouteDrag(jni::alias_ref<jni::JArrayClass<JCoordinate>>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<JDragPreview>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
-        [&](auto&& __input) {
+        value.anchors.has_value() ? [&](auto&& __input) {
           size_t __size = __input.size();
           jni::local_ref<jni::JArrayClass<JCoordinate>> __array = jni::JArrayClass<JCoordinate>::newArray(__size);
           for (size_t __i = 0; __i < __size; __i++) {
@@ -80,7 +92,17 @@ namespace margelo::nitro::mapssession {
             __array->setElement(__i, *__elementJni);
           }
           return __array;
-        }(value.anchors),
+        }(value.anchors.value()) : nullptr,
+        value.anchorMarkerIds.has_value() ? [&](auto&& __input) {
+          size_t __size = __input.size();
+          jni::local_ref<jni::JArrayClass<jni::JString>> __array = jni::JArrayClass<jni::JString>::newArray(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            const auto& __element = __input[__i];
+            auto __elementJni = jni::make_jstring(__element);
+            __array->setElement(__i, *__elementJni);
+          }
+          return __array;
+        }(value.anchorMarkerIds.value()) : nullptr,
         value.preview.has_value() ? JDragPreview::fromCpp(value.preview.value()) : nullptr
       );
     }
