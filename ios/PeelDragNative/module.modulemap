@@ -1,0 +1,4 @@
+module PeelDragNative {
+  header "../../native/PeelDrag.hpp"
+  export *
+}

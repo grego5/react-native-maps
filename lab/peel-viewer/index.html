@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flexible cord viewer</title>
+<style>
+  body { margin: 2rem auto; padding: 0 1rem; max-width: 60rem; font: 16px system-ui, sans-serif; color: #172137; background: #f5f7fc; }
+  h1 { margin-bottom: .5rem; }
+  canvas { width: 100%; background: white; border: 1px solid #b9c5d8; border-radius: 8px; touch-action: none; }
+  .controls { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin: 1rem 0; }
+  label { display: inline-flex; gap: .4rem; align-items: center; }
+  button, select, input { font: inherit; }
+  button { padding: .3rem .65rem; }
+</style>
+<h1>Flexible cord viewer</h1>
+<p>Start on the route and drag. The lifted cord is blue. Held route segments stay gray.</p>
+<div class="controls">
+  <label>Mode <select id="mode"><option value="release">Progressive release</option><option value="flexible">Flexible cord</option></select></label>
+  <label>Bend <select id="bend"><option value="straight-default">Straight</option><option value="sharp-zero">Sharp bend</option><option value="s-default" selected>S-curve</option></select></label>
+  <label>Pull <input id="pull" type="range" min="-160" max="160" value="0"></label>
+  <label><input id="reference" type="checkbox" checked> Original route</label>
+  <label><input id="offset" type="checkbox" checked> 32-point lift</label>
+</div>
+<canvas id="canvas" width="760" height="380" aria-label="Flexible cord preview"></canvas>
+<div class="controls">
+  <button id="replay">Replay</button>
+  <button id="pause">Pause</button>
+  <button id="step">Single-step</button>
+  <button id="export">Export trace</button>
+  <label>Open trace <input id="import" type="file" accept=".peel,text/plain"></label>
+</div>
+<p id="status" role="status"></p>
+<script type="module" src="./viewer.js"></script>

@@ -27,6 +27,29 @@ pwsh -File lab/run-cpp-tests.ps1
 
 The runner compiles and runs the sources in [`lab/test/`](../lab/test/). It writes executables to `lab/build/cpp-tests/`.
 
+## Flexible cord
+
+Run `pwsh -File lab/run-cpp-tests.ps1` for the shared model and `pwsh -File lab/run-peel-viewer.ps1` for the browser. See the [viewer guide](../lab/peel-viewer/README.md) for trace export and replay. The headless runner writes the expected smoke frames to `lab/build/cpp-tests/peel-frames.txt`.
+
+After refreshing the example, build the library and smoke APK from `example/android` with `./gradlew :react-native-maps:assembleDebug :react-native-maps:assembleDebugAndroidTest -PreactNativeArchitectures=arm64-v8a` (use `gradlew.bat` on Windows). From the repo root, install the smoke APK and supply the shared fixture and expected frames. Use the ABI that matches the device.
+
+```powershell
+adb install -r example/node_modules/react-native-maps/android/build/outputs/apk/androidTest/debug/react-native-maps-debug-androidTest.apk
+$fixture = [Convert]::ToBase64String([IO.File]::ReadAllBytes('lab/test/fixtures/peel/straight-default.peel'))
+$frames = [Convert]::ToBase64String([IO.File]::ReadAllBytes('lab/build/cpp-tests/peel-frames.txt'))
+adb shell am instrument -w -e fixture $fixture -e frames $frames com.margelo.nitro.mapssession.test/com.margelo.nitro.mapssession.PeelDragSmoke
+```
+
+For a standalone Swift bridge check on Mac, from the repo root after the C++ tests:
+
+```sh
+xcrun clang++ -std=c++20 -c native/PeelDrag.cpp -o lab/build/cpp-tests/PeelDrag.o
+xcrun swiftc -cxx-interoperability-mode=default -Xcc -std=c++20 -I ios/PeelDragNative ios/PeelDragBridge.swift lab/peel-viewer/PeelDragSmoke.swift lab/build/cpp-tests/PeelDrag.o -o lab/build/cpp-tests/PeelDragSmoke
+lab/build/cpp-tests/PeelDragSmoke lab/test/fixtures/peel/straight-default.peel lab/build/cpp-tests/peel-frames.txt
+```
+
+Task 14 coverage includes passing C++ tests, a Chrome trace exported and replayed headlessly, an Android ARM64 debug build and bridge smoke on a Samsung SM-G998U, and the standalone Swift fixture on Windows. Apple-only and Google-enabled iOS pod builds and simulator or device checks were not run. The bridge is currently private and the map gestures do not call it.
+
 ## Android
 
 With the example dependencies installed, set `GOOGLE_MAPS_ANDROID_API_KEY` in the build environment and run `npm run android` from `example/`. The example exercises marker prop updates, surface detach and reattach, projection, and snapshots.

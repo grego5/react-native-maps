@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Release without resistance in the viewer. Sticky release work remains.
 
 Complexity: High
 
@@ -10,10 +10,16 @@ Complexity: High
 
 Extend task 14's model so the active cord replaces a growing portion of the route as the touch releases held links. Verify the release sequence and shape handoff in the lab.
 
+## Release without resistance
+
+The lab's Progressive release mode uses endpoint limits and regular arc-length joints. The pin starts lifting the small free span while held pieces remain on the original route. The model advances each cut independently and gives newly released material further finger travel before deforming it. The S-curve replay checks continuity, repeated targets, reversal, and geometry at common checkpoints with subdivided input. On the return, the release-only mode uses a closer threshold to snap links back onto the original route.
+
+This milestone uses the existing private flexible bridge for Task 14 and a separate release frame in the lab. Configured anchor limits, bend-based joints, grip and resistance, and the native release bridge are still part of the remaining task.
+
 ## Non-goals
 
 - Sticky fill, map SDK overlays, public props, and changes to the existing straight preview.
-- Reattaching released spans, snap-back, gravity, or collision handling.
+- Gravity and collision handling. Sticky release stays irreversible. The release-only preview can reattach spans as the pin returns.
 
 ## Read before editing
 

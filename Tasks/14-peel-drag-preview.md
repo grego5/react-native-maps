@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented. iOS pod builds pending.
 
 Complexity: High
 
@@ -30,7 +30,7 @@ Build a shared C++ flexible cord and an interactive viewer that uses the same co
 
 ## Steps
 
-1. Add `native/PeelDrag.hpp` and `native/PeelDrag.cpp`. Use the raw press, projected route in display points, and first offset target `T₀` to establish the session. Locate the nearest point `G` on the route under the press. Fix the ends at the first and last route points and move the grabbed point by the target displacement `T − T₀`. Draw the connector to the offset target separately. Task 15 adds resistance to the sticky mode of the same model.
+1. Add `native/PeelDrag.hpp` and `native/PeelDrag.cpp`. Use the raw press, projected route in display points, and first offset target `T₀` to establish the session. Locate the nearest point `G` on the route under the press. The start frame exposes the unloaded fit. Each drag frame moves the grabbed point by the target's displacement from `T₀`, so the long press leaves the route in place. A straight connector joins the grab to the pin. Both sides of the cord meet at the grab, and the route ends stay fixed. Updates are a pure function of the target, with no time-based easing. Task 15 adds resistance to the sticky mode of the same model.
 2. Start with one cubic per side with a shared tangent at the grab. Use the original span to initialize the shape. Reserve a bounded number of extra cubics for important bends. Shorten the handles as the pull increases and verify that easing back avoids kinks and loops. Record curve capacity and the screen-space tolerance used to compare the initial fit with the original route. Try direct control points first. Use [Schneider’s fit](https://github.com/erich666/GraphicsGems/blob/master/gems/FitCurves.c) as a reference only if the straight, sharp-bend, or S-curve fixtures miss that tolerance. Run fitting at setup and reuse the results during moves.
 3. Add replay fixtures under `lab/test/fixtures/peel/` and a C++ test in `lab/test/`. Extend the runner to link the shared implementation for these tests and keep existing tests working. Use one documented, diffable replay format with projected points, press, timestamped offset targets, and options. Task 15 adds anchor data for sticky fixtures. Both the viewer and headless runner must consume recordings made by the viewer.
 4. Add a viewer under `lab/peel-viewer/` and a launcher at `lab/run-peel-viewer.ps1`. Compile the same C++ sources with Emscripten to `lab/build/peel-viewer/`, serve the viewer on loopback, and render the cubic commands in a browser canvas. Expose pull and bend controls, original-route reference, pause, single-step, replay, and trace export. Preview changes must exercise the production geometry through the WebAssembly adapter. Document the launch command and prerequisites in the viewer directory.
@@ -45,8 +45,8 @@ C++ owns the session snapshot and bounded model storage. The caller owns the out
 
 ## Tests
 
-- A stationary first target preserves the original span within the documented fit tolerance.
-- The polyline start and end stay fixed and the connector stays aligned through a sharp bend, an S-curve, and a trace that crosses the original path. Test zero and default offsets.
+- The unloaded start frame preserves the original span within the documented fit tolerance.
+- The polyline start and end stay fixed and both sides of the cord meet at the grab, which follows the target's displacement, through a sharp bend, an S-curve, and a trace that crosses the original path. Test zero and default offsets.
 - A long route stays within the reserved output capacity. An undersized Android buffer fails cleanly and repeated create and destroy cycles release the buffer.
 - Kotlin and Swift produce the same fixture geometry as the headless C++ run.
 

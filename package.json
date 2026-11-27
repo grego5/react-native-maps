@@ -13,10 +13,10 @@
     "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "peerDependencies": {
-    "react-native-nitro-modules": "^0.37.2",
+    "@expo/config-plugins": ">=58.0.0",
     "react": ">=19.0.0",
     "react-native": ">=0.88.0",
-    "@expo/config-plugins": ">=58.0.0"
+    "react-native-nitro-modules": "^0.37.2"
   },
   "main": "src/index.tsx",
   "types": "src/index.tsx",
@@ -24,6 +24,8 @@
     "android/build.gradle",
     "android/CMakeLists.txt",
     "android/src",
+    "native/PeelDrag.cpp",
+    "native/PeelDrag.hpp",
     "nitrogen/generated",
     "src",
     "react-native.config.js",

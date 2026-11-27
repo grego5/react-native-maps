@@ -9,7 +9,8 @@ android {
   if (rootProject.ext.has('ndkVersion')) ndkVersion rootProject.ext.ndkVersion
 
   defaultConfig {
-    minSdk 24
+    minSdk rootProject.ext.has('minSdkVersion') ? rootProject.ext.minSdkVersion : 24
+    testInstrumentationRunner 'com.margelo.nitro.mapssession.PeelDragSmoke'
     externalNativeBuild {
       cmake {
         arguments '-DANDROID_STL=c++_shared'
@@ -33,4 +34,11 @@ dependencies {
   implementation project(':react-native-nitro-modules')
   implementation 'com.google.android.gms:play-services-maps:19.1.0'
   testImplementation 'junit:junit:4.13.2'
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+  // The smoke APK links the shared libraries from both CMake and React Android.
+  variant.androidTest?.packaging?.jniLibs?.pickFirsts?.addAll(
+    '**/libc++_shared.so', '**/libfbjni.so', '**/libjsi.so', '**/libreactnative.so'
+  )
 }
