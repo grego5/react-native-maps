@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="475" viewBox="0 0 1120 475" role="img" aria-labelledby="title description">
+  <title id="title">Sticky peel attachment during a pull</title>
+  <desc id="description">An early pull and a pull just before detachment. In both views the dark retained route meets the gray active cord at the same held joint. As the purple drag target moves farther away, the blue grip footprint shrinks toward the held joint and the yellow fill stretches to the visible edge of the curved cord. Green dots are fixed boundary anchors. Only the left attachment is shown.</desc>
+  <defs>
+    <style>
+      text { font-family: system-ui, 'Segoe UI', sans-serif; fill: #182230; }
+      .panel { fill: #fff; stroke: #d8e0e8; }
+      .heading { font-size: 28px; font-weight: 700; }
+      .panel-title { font-size: 21px; font-weight: 700; }
+      .body { font-size: 15px; fill: #445365; }
+      .label { font-size: 14px; font-weight: 600; }
+      .route, .grip, .cord { fill: none; stroke-width: 10; stroke-linejoin: round; }
+      .route { stroke: #242e3a; stroke-linecap: round; }
+      .grip { stroke: #2363c7; }
+      .cord { stroke: #697789; }
+      .fill { fill: #f7cb55; }
+      .anchor { fill: #17845b; stroke: #fff; stroke-width: 2; }
+      .target { fill: #8b43ad; stroke: #fff; stroke-width: 2; }
+      .leader { fill: none; stroke: #52637a; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+      .merge { fill: #fff; stroke: #52637a; stroke-width: 1.5; }
+    </style>
+    <path id="retained" d="M44 280 L96 263 L197 230"/>
+    <g id="anchors">
+      <circle class="anchor" cx="44" cy="280" r="8"/>
+      <circle class="anchor" cx="466" cy="269" r="8"/>
+    </g>
+  </defs>
+
+  <rect width="1120" height="475" fill="#f4f7fa"/>
+  <text class="heading" x="28" y="38">Sticky peel attachment</text>
+  <text class="body" x="28" y="62">One side shown. The grip changes with pull distance.</text>
+
+  <g transform="translate(28 82)">
+    <rect class="panel" width="522" height="320" rx="14"/>
+    <text class="panel-title" x="22" y="33">Early pull</text>
+    <text class="body" x="22" y="57">Wide grip, short fill</text>
+
+    <path class="fill" d="M124.4 248.5 C153 230 220 211 256 186.83 C233 202 220 216 195.45 225.25 Z"/>
+    <use class="route" href="#retained"/>
+    <path class="grip" d="M126 253.2 L197 230"/>
+    <path class="cord" d="M197 230 C244 214.64 264 162 349 168 C415 172.66 442 204 466 269"/>
+    <use href="#anchors"/>
+    <circle class="target" cx="349" cy="168" r="8"/>
+
+    <text class="label" x="147" y="120">Fill meets stroke edge</text>
+    <path class="leader" d="M229 128 L229 152 L256 186.83"/>
+    <circle class="merge" cx="256" cy="186.83" r="3"/>
+    <text class="label" x="211" y="285">Held joint</text>
+    <path class="leader" d="M208 271 L197 256 L197 237"/>
+  </g>
+
+  <g transform="translate(570 82)">
+    <rect class="panel" width="522" height="320" rx="14"/>
+    <text class="panel-title" x="22" y="33">Near detachment</text>
+    <text class="body" x="22" y="57">Narrow grip, stretched fill</text>
+
+    <path class="fill" d="M174.45 232.1 C203 210 266 172 293.68 149.04 C268 168 224 211 195.45 225.25 Z"/>
+    <use class="route" href="#retained"/>
+    <path class="grip" d="M176 236.86 L197 230"/>
+    <path class="cord" d="M197 230 C250 212.68 285 124 393 122 C438 121.17 448 211 466 269"/>
+    <use href="#anchors"/>
+    <circle class="target" cx="393" cy="122" r="8"/>
+
+    <text class="label" x="89" y="123">Fill follows the cord</text>
+    <path class="leader" d="M221 118 L266 118 L293.68 149.04"/>
+    <circle class="merge" cx="293.68" cy="149.04" r="3"/>
+    <text class="label" x="126" y="286">Grip recedes toward the joint</text>
+    <path class="leader" d="M175 270 L175 254 L184 241"/>
+  </g>
+
+  <g class="body" transform="translate(28 443)">
+    <path d="M0 0 H22" stroke="#242e3a" stroke-width="6" stroke-linecap="round"/>
+    <text x="33" y="5">Retained route</text>
+    <path d="M176 0 H198" stroke="#697789" stroke-width="6" stroke-linecap="round"/>
+    <text x="209" y="5">Active cord</text>
+    <path d="M322 0 H344" stroke="#2363c7" stroke-width="6" stroke-linecap="round"/>
+    <text x="355" y="5">Grip footprint</text>
+    <rect class="fill" x="486" y="-7" width="17" height="14" rx="2"/>
+    <text x="514" y="5">Sticky fill</text>
+    <circle class="anchor" cx="635" cy="0" r="7"/>
+    <text x="649" y="5">Fixed anchor</text>
+    <circle class="target" cx="786" cy="0" r="7"/>
+    <text x="800" y="5">Drag target</text>
+  </g>
+</svg>
