@@ -7,7 +7,7 @@ foreach ($test in Get-ChildItem (Join-Path $PSScriptRoot 'test') -Filter '*.cpp'
   $sources = @($test.FullName)
   $testArguments = @()
   if ($test.BaseName -eq 'PeelDrag') {
-    $sources += Join-Path $PSScriptRoot '../native/PeelDrag.cpp'
+    $sources += Join-Path $PSScriptRoot '../core/PeelDrag.cpp'
     $testArguments = @(Get-ChildItem (Join-Path $PSScriptRoot 'test/fixtures/peel') -Filter '*.peel' |
       ForEach-Object FullName) + $Replay
   }

@@ -7,6 +7,7 @@ Start with the [docs index](docs/README.md). Read the [architecture](docs/archit
 | Directory | Responsibility |
 | --- | --- |
 | `src/` | Public React/TypeScript API and Nitrogen specs |
+| `core/` | Shared C++ route geometry and drag models |
 | [`android/`](android/AGENTS.md) | Android Google Maps surface, runtime, and JNI |
 | [`ios/`](ios/AGENTS.md) | MapKit and optional Google Maps presenters, runtime, and native attachment |
 | `nitrogen/generated/` | Generated bindings and autolinking |

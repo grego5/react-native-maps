@@ -1,4 +1,4 @@
-#include "../../native/PeelDrag.hpp"
+#include "../../core/PeelDrag.hpp"
 
 #include <algorithm>
 #include <array>
@@ -170,21 +170,21 @@ void runReplay(const Replay& replay, bool dump) {
 
 
 struct ReleasedFrame {
-  uint32_t first;
-  uint32_t end;
-  uint32_t firstLifted;
-  uint32_t endLifted;
+  uint32_t leftHeldCount;
+  uint32_t rightHeldStart;
   Point pin;
+  Point start;
   std::vector<std::array<Point, 3>> curves;
 };
 
-ReleasedFrame readReleaseFrame(const std::vector<uint32_t>& buffer) {
+ReleasedFrame readReleaseFrame(const std::vector<uint32_t>& buffer, size_t pointCount) {
   const uint32_t count = buffer[0];
-  assert(buffer[1] <= buffer[2] && buffer[2] <= count);
-  assert(buffer[3] < buffer[4] && buffer[4] <= count);
+  assert(count >= 2);
+  assert(buffer[1] <= pointCount && buffer[2] <= pointCount);
   assert(7 + 6 * count <= buffer.size());
-  ReleasedFrame frame{buffer[1], buffer[2], buffer[3], buffer[4], {}, {}};
-  std::memcpy(&frame.pin, buffer.data() + 5, sizeof(Point));
+  ReleasedFrame frame{buffer[1], buffer[2], {}, {}, {}};
+  std::memcpy(&frame.pin, buffer.data() + 3, sizeof(Point));
+  std::memcpy(&frame.start, buffer.data() + 5, sizeof(Point));
   frame.curves.resize(count);
   std::memcpy(frame.curves.data(), buffer.data() + 7, count * 6 * sizeof(float));
   return frame;
@@ -212,23 +212,25 @@ void runReleaseReplay(const Replay& replay) {
                         previous.y + (target.y - previous.y) * t};
       assert(peelReleaseStep(dense, point.x, point.y, subdivided.data(), bytes));
     }
-    const auto a = readReleaseFrame(buffer);
+    const auto a = readReleaseFrame(buffer, count);
     const auto end = buffer.begin() + 7 + 6 * a.curves.size();
     if (resting.empty()) resting.assign(buffer.begin(), end);
     if (distance(target, first) == 0) assert(std::equal(buffer.begin(), end, resting.begin(), resting.end()));
-    const auto b = readReleaseFrame(subdivided);
-    assert(a.first == b.first && a.end == b.end && a.curves.size() == b.curves.size());
+    const auto b = readReleaseFrame(subdivided, count);
+    assert(a.leftHeldCount == b.leftHeldCount && a.rightHeldStart == b.rightHeldStart);
+    assert(a.curves.size() == b.curves.size());
     assert(distance(a.pin, target) == 0);
-    assert(distance(a.curves.back()[2], original.back()) < 0.001);
+    assert(distance(a.start, b.start) < 0.01);
+    assert(distanceToPath(a.start, original) < 0.001);
+    assert(distanceToPath(a.curves.back()[2], original) < 0.001);
+    if (a.leftHeldCount == 0) assert(distance(a.start, original.front()) < 0.001);
+    if (a.rightHeldStart == count) assert(distance(a.curves.back()[2], original.back()) < 0.001);
     bool meetsPin = false;
     for (size_t i = 0; i < a.curves.size(); ++i) {
       for (size_t coordinate = 0; coordinate < 3; ++coordinate) {
         assert(distance(a.curves[i][coordinate], b.curves[i][coordinate]) < 0.01);
-        if (i < a.firstLifted || i >= a.endLifted) {
-          assert(distanceToPath(a.curves[i][coordinate], original) < 0.001);
-        }
       }
-      if (i >= a.firstLifted && i < a.endLifted) meetsPin |= distance(a.curves[i][2], target) < 0.001;
+      meetsPin |= distance(a.curves[i][2], target) < 0.001;
     }
     assert(meetsPin);
     assert(peelReleaseStep(sparse, target.x, target.y, subdivided.data(), bytes));
@@ -247,7 +249,7 @@ void checkReleaseHandoff() {
   assert(session && !peelReleaseStep(session, 120, 10, buffer.data(), bytes - 1));
   const auto step = [&](float x, float y) {
     assert(peelReleaseStep(session, x, y, buffer.data(), bytes));
-    return readReleaseFrame(buffer);
+    return readReleaseFrame(buffer, 2);
   };
 
   // Slow vertical pull advances both seams smoothly with no step jumps.
@@ -255,16 +257,17 @@ void checkReleaseHandoff() {
   const auto resting = previous;
   for (int y = 1; y <= 140; ++y) {
     const auto frame = step(120, static_cast<float>(y));
-    if (frame.firstLifted > 0 && previous.firstLifted > 0) {
-      const float seamDelta = distance(frame.curves[frame.firstLifted - 1][2],
-                                       previous.curves[previous.firstLifted - 1][2]);
-      assert(seamDelta < 3.0f);
-    }
+    const float seamDelta = distance(frame.start, previous.start);
+    assert(seamDelta < 3.0f);
+    if (y >= 24) assert(frame.curves.size() == 2);
     previous = frame;
   }
 
   const auto reversed = step(120, 0);
-  assert(reversed.curves.size() == resting.curves.size());
+  assert(reversed.leftHeldCount == resting.leftHeldCount &&
+         reversed.rightHeldStart == resting.rightHeldStart &&
+         reversed.curves.size() == resting.curves.size());
+  assert(distance(reversed.start, resting.start) < 0.001);
   for (size_t i = 0; i < resting.curves.size(); ++i) {
     for (size_t c = 0; c < 3; ++c) {
       assert(distance(reversed.curves[i][c], resting.curves[i][c]) < 0.001);
@@ -276,23 +279,23 @@ void checkReleaseHandoff() {
   assert(sideways);
   auto prevSide = [&] {
     assert(peelReleaseStep(sideways, 120, -32, buffer.data(), bytes));
-    return readReleaseFrame(buffer);
+    return readReleaseFrame(buffer, 2);
   }();
-  float prevRightX = prevSide.curves[prevSide.endLifted - 1][2].x;
+  float prevRightX = prevSide.curves.back()[2].x;
   float prevTangent = 0;
   for (int dx = 1; dx <= 160; ++dx) {
     assert(peelReleaseStep(sideways, 120.0f + dx, -32.0f, buffer.data(), bytes));
-    const auto frame = readReleaseFrame(buffer);
-    assert(frame.endLifted < frame.curves.size());
-    const Point rightSeam = frame.curves[frame.endLifted - 1][2];
-    const Point control = frame.curves[frame.endLifted - 1][1];
+    const auto frame = readReleaseFrame(buffer, 2);
+    assert(frame.curves.size() == 2 && frame.rightHeldStart < 2);
+    const Point rightSeam = frame.curves.back()[2];
+    const Point control = frame.curves.back()[1];
     // Seam moves monotonically right without stepping or stalling in 24pt plateaus.
     assert(rightSeam.x >= prevRightX - 0.001f);
     assert(rightSeam.x - prevRightX < 1.5f);
     // Curve leaves the held right segment tangentially to the left with a wide radius.
     assert(control.x < rightSeam.x - 5.0f);
     assert(std::abs(control.y - rightSeam.y) < 0.01f);
-    const Point mid = cubic(frame.pin, frame.curves[frame.endLifted - 1][0], control, rightSeam, 0.5f);
+    const Point mid = cubic(frame.pin, frame.curves.back()[0], control, rightSeam, 0.5f);
     const float bulge = rightSeam.x - mid.x;
     if (dx > 20) assert(bulge - prevTangent < 1.5f);
     prevRightX = rightSeam.x;
@@ -303,8 +306,7 @@ void checkReleaseHandoff() {
 
   // Far pull reaches both endpoints cleanly and straightens the boundary legs.
   const auto fullyLifted = step(120, 1000);
-  assert(fullyLifted.first == 0 && fullyLifted.end == fullyLifted.curves.size());
-  assert(fullyLifted.firstLifted == fullyLifted.first && fullyLifted.endLifted == fullyLifted.end);
+  assert(fullyLifted.leftHeldCount == 0 && fullyLifted.rightHeldStart == 2 && fullyLifted.curves.size() == 2);
   const auto onChord = [](Point point, Point a, Point b) {
     const float cross = (point.x - a.x) * (b.y - a.y) - (point.y - a.y) * (b.x - a.x);
     return std::abs(cross) / distance(a, b) < 0.001;
@@ -314,6 +316,36 @@ void checkReleaseHandoff() {
   assert(onChord(fullyLifted.curves[1][0], fullyLifted.pin, {240, 0}));
   assert(onChord(fullyLifted.curves[1][1], fullyLifted.pin, {240, 0}));
   peelReleaseDestroy(session);
+
+  // Duplicate consecutive route points still map cut indices back to source indices.
+  const float dupRoute[]{0, 0, 0, 0, 240, 0};
+  const size_t dupBytes = peelReleaseOutputBytes(3);
+  std::vector<uint32_t> dupBuffer(dupBytes / sizeof(uint32_t));
+  auto* dup = peelReleaseStart(dupRoute, 3, 120, 0, 120, -32);
+  assert(dup && peelReleaseStep(dup, 120, -32, dupBuffer.data(), dupBytes));
+  const auto dupPartial = readReleaseFrame(dupBuffer, 3);
+  assert(dupPartial.leftHeldCount == 1 && dupPartial.rightHeldStart == 2 && dupPartial.curves.size() == 2);
+  assert(peelReleaseStep(dup, 120, -1000, dupBuffer.data(), dupBytes));
+  const auto dupFull = readReleaseFrame(dupBuffer, 3);
+  assert(dupFull.leftHeldCount == 0 && dupFull.rightHeldStart == 3 && dupFull.curves.size() == 2);
+  peelReleaseDestroy(dup);
+
+  // During the initial shaping blend (< 24pt), active cubics preserve interior source bends.
+  const float cornerRoute[]{0, 0, 100, 0, 100, 100};
+  const size_t cornerBytes = peelReleaseOutputBytes(3);
+  std::vector<uint32_t> cornerBuffer(cornerBytes / sizeof(uint32_t));
+  auto* blend = peelReleaseStart(cornerRoute, 3, 100, 0, 100, 0);
+  assert(blend && peelReleaseStep(blend, 100, 0, cornerBuffer.data(), cornerBytes));
+  const auto unblended = readReleaseFrame(cornerBuffer, 3);
+  assert(unblended.curves.size() == 2 && distance(unblended.start, {76, 0}) < 0.01 &&
+         distance(unblended.curves.back()[2], {100, 24}) < 0.01);
+  assert(peelReleaseStep(blend, 110, 10, cornerBuffer.data(), cornerBytes));
+  const auto midBlend = readReleaseFrame(cornerBuffer, 3);
+  assert(midBlend.leftHeldCount == 1 && midBlend.rightHeldStart == 2);
+  assert(peelReleaseStep(blend, 140, 40, cornerBuffer.data(), cornerBytes));
+  const auto fullBlend = readReleaseFrame(cornerBuffer, 3);
+  assert(fullBlend.curves.size() == 2);
+  peelReleaseDestroy(blend);
 }
 
 void checkSlackBow() {
@@ -323,21 +355,15 @@ void checkSlackBow() {
   auto* session = peelReleaseStart(route, 7, 380, 180, 380, 148);
   assert(session);
   assert(peelReleaseStep(session, 470, 195, buffer.data(), bytes));
-  const auto frame = readReleaseFrame(buffer);
-  const Point seam = frame.curves[frame.endLifted - 1][2];
-  auto pin = std::find_if(frame.curves.begin(), frame.curves.end(), [&](const auto& curve) {
-    return distance(curve[2], frame.pin) < 0.001;
-  });
-  assert(pin != frame.curves.end() && pin + 1 < frame.curves.begin() + frame.endLifted);
+  const auto frame = readReleaseFrame(buffer, 7);
+  assert(frame.curves.size() == 2);
+  const Point seam = frame.curves[1][2];
+  assert(distance(frame.curves[0][2], frame.pin) < 0.001);
   const Point chord{seam.x - frame.pin.x, seam.y - frame.pin.y};
-  float maxDeviation = 0;
-  for (auto curve = pin + 1; curve < frame.curves.begin() + frame.endLifted; ++curve) {
-    const Point middle = cubic((curve - 1)->back(), (*curve)[0], (*curve)[1], curve->back(), 0.5f);
-    const float offset = std::abs(chord.x * (middle.y - frame.pin.y) - chord.y * (middle.x - frame.pin.x)) /
-        distance(frame.pin, seam);
-    maxDeviation = std::max(maxDeviation, offset);
-  }
-  assert(maxDeviation > 1.0f);
+  const Point middle = cubic(frame.pin, frame.curves[1][0], frame.curves[1][1], seam, 0.5f);
+  const float offset = std::abs(chord.x * (middle.y - frame.pin.y) - chord.y * (middle.x - frame.pin.x)) /
+      distance(frame.pin, seam);
+  assert(offset > 1.0f);
   peelReleaseDestroy(session);
 }
 
@@ -352,10 +378,10 @@ void checkConnectorAcrossCorner() {
   bool crossed = false;
   for (float x = 60; x < 280 && !crossed; x += 0.25f) {
     assert(peelReleaseStep(session, x, 96, buffer.data(), bytes));
-    const auto frame = readReleaseFrame(buffer);
-    if (frame.firstLifted == 0) continue;
-    const Point seam = frame.curves[frame.firstLifted - 1][2];
-    const Point control = frame.curves[frame.firstLifted][0];
+    const auto frame = readReleaseFrame(buffer, 4);
+    if (frame.leftHeldCount == 0) continue;
+    const Point seam = frame.start;
+    const Point control = frame.curves[0][0];
     const float size = distance(control, seam);
     if (size < 0.00001f) continue;
     const Point direction{(control.x - seam.x) / size, (control.y - seam.y) / size};
@@ -376,10 +402,10 @@ void checkLiftedLegsStayApart() {
   auto* session = peelReleaseStart(route, 2, 380, 180, 380, 148);
   assert(session);
   assert(peelReleaseStep(session, 560, 105, buffer.data(), bytes));
-  const auto frame = readReleaseFrame(buffer);
+  const auto frame = readReleaseFrame(buffer, 2);
 
-  const Point left = frame.firstLifted == 0 ? Point{60, 180} : frame.curves[frame.firstLifted - 1][2];
-  const Point right = frame.curves[frame.endLifted - 1][2];
+  const Point left = frame.start;
+  const Point right = frame.curves.back()[2];
   assert(right.x < frame.pin.x);
   const Point axis{(left.x + right.x) / 2 - frame.pin.x, (left.y + right.y) / 2 - frame.pin.y};
   const auto side = [&](Point p) {
@@ -387,7 +413,7 @@ void checkLiftedLegsStayApart() {
   };
   const float direction = std::copysign(1.0f, side(left));
   bool passedPin = false;
-  for (size_t i = frame.firstLifted; i < frame.endLifted; ++i) {
+  for (size_t i = 0; i < frame.curves.size(); ++i) {
     for (Point control : frame.curves[i]) {
       assert(side(control) * direction * (passedPin ? -1 : 1) >= -0.005);
     }
@@ -395,15 +421,15 @@ void checkLiftedLegsStayApart() {
   }
   assert(passedPin);
   // The short leg approaches the held line from the left, even with the pin to its right.
-  assert(frame.curves[frame.endLifted - 1][1].x < right.x);
+  assert(frame.curves.back()[1].x < right.x);
 
   // Initial lift-off on a straight segment keeps both lifted legs on their own sides.
   for (float y = 148; y >= 90; y -= 6.0f) {
     assert(peelReleaseStep(session, 380, y, buffer.data(), bytes));
-    const auto lift = readReleaseFrame(buffer);
+    const auto lift = readReleaseFrame(buffer, 2);
     bool pastPin = false;
-    for (size_t i = lift.firstLifted; i < lift.endLifted; ++i) {
-      const Point start = i == 0 ? Point{60, 180} : lift.curves[i - 1][2];
+    for (size_t i = 0; i < lift.curves.size(); ++i) {
+      const Point start = i == 0 ? lift.start : lift.curves[i - 1][2];
       for (int s = 1; s < 8; ++s) {
         const Point p = cubic(start, lift.curves[i][0], lift.curves[i][1], lift.curves[i][2], s / 8.0f);
         if (!pastPin) assert(p.x < 379.5f);
@@ -422,12 +448,12 @@ void checkLiftedLegsStayApart() {
   auto* corner = peelReleaseStart(sRoute, 7, 240, 85, 240, 53);
   assert(corner);
   assert(peelReleaseStep(corner, 225, 135, sBuffer.data(), sBytes));
-  const auto cornerFrame = readReleaseFrame(sBuffer);
+  const auto cornerFrame = readReleaseFrame(sBuffer, 7);
   std::vector<Point> leftPts;
   std::vector<Point> rightPts;
   bool pastCornerPin = false;
-  for (size_t i = cornerFrame.firstLifted; i < cornerFrame.endLifted; ++i) {
-    const Point start = i == 0 ? Point{60, 180} : cornerFrame.curves[i - 1][2];
+  for (size_t i = 0; i < cornerFrame.curves.size(); ++i) {
+    const Point start = i == 0 ? cornerFrame.start : cornerFrame.curves[i - 1][2];
     auto& targetVec = pastCornerPin ? rightPts : leftPts;
     if (targetVec.empty()) targetVec.push_back(start);
     for (int s = 1; s <= 12; ++s) {
@@ -455,33 +481,28 @@ void checkLiftedLegsStayApart() {
   auto* peak = peelReleaseStart(sRoute, 7, 380, 180, 380, 148);
   assert(peak);
   assert(peelReleaseStep(peak, 560, 90, sBuffer.data(), sBytes));
-  const auto peakFrame = readReleaseFrame(sBuffer);
-  const Point leftSeam = peakFrame.firstLifted == 0
-      ? Point{60, 180}
-      : peakFrame.curves[peakFrame.firstLifted - 1][2];
+  const auto peakFrame = readReleaseFrame(sBuffer, 7);
+  assert(peakFrame.curves.size() == 2);
+  const Point leftSeam = peakFrame.start;
   assert(leftSeam.x < 165.0f);
   const float chordLen = distance(leftSeam, peakFrame.pin);
-  for (size_t i = peakFrame.firstLifted; i < peakFrame.endLifted; ++i) {
-    const Point start = i == 0 ? Point{60, 180} : peakFrame.curves[i - 1][2];
-    for (int s = 1; s < 8; ++s) {
-      const Point p = cubic(start, peakFrame.curves[i][0], peakFrame.curves[i][1], peakFrame.curves[i][2], s / 8.0f);
-      const float offset = std::abs(
-          (peakFrame.pin.x - leftSeam.x) * (p.y - leftSeam.y) -
-          (peakFrame.pin.y - leftSeam.y) * (p.x - leftSeam.x)) / chordLen;
-      assert(offset < 1.0f);
-    }
-    if (distance(peakFrame.curves[i][2], peakFrame.pin) < 0.001) break;
+  for (int s = 1; s < 8; ++s) {
+    const Point p = cubic(leftSeam, peakFrame.curves[0][0], peakFrame.curves[0][1], peakFrame.curves[0][2], s / 8.0f);
+    const float offset = std::abs(
+        (peakFrame.pin.x - leftSeam.x) * (p.y - leftSeam.y) -
+        (peakFrame.pin.y - leftSeam.y) * (p.x - leftSeam.x)) / chordLen;
+    assert(offset < 1.0f);
   }
 
   // Pulling into the valley keeps the outer left leg bowing smoothly over the
   // right leg's U-turn without intersecting it or jumping along a vertical sweep.
   assert(peelReleaseStep(peak, 600, 255, sBuffer.data(), sBytes));
-  const auto valleyFrame = readReleaseFrame(sBuffer);
+  const auto valleyFrame = readReleaseFrame(sBuffer, 7);
   std::vector<Point> valleyLeft;
   std::vector<Point> valleyRight;
   bool pastValleyPin = false;
-  for (size_t i = valleyFrame.firstLifted; i < valleyFrame.endLifted; ++i) {
-    const Point start = i == 0 ? Point{60, 180} : valleyFrame.curves[i - 1][2];
+  for (size_t i = 0; i < valleyFrame.curves.size(); ++i) {
+    const Point start = i == 0 ? valleyFrame.start : valleyFrame.curves[i - 1][2];
     auto& targetVec = pastValleyPin ? valleyRight : valleyLeft;
     if (targetVec.empty()) targetVec.push_back(start);
     for (int s = 1; s <= 12; ++s) {
@@ -496,10 +517,10 @@ void checkLiftedLegsStayApart() {
     }
   }
   assert(peelReleaseStep(peak, 600, 150, sBuffer.data(), sBytes));
-  auto prevSweep = readReleaseFrame(sBuffer);
+  auto prevSweep = readReleaseFrame(sBuffer, 7);
   for (int y = 152; y <= 350; y += 2) {
     assert(peelReleaseStep(peak, 600, static_cast<float>(y), sBuffer.data(), sBytes));
-    const auto cur = readReleaseFrame(sBuffer);
+    const auto cur = readReleaseFrame(sBuffer, 7);
     if (cur.curves.size() == prevSweep.curves.size()) {
       for (size_t i = 0; i < cur.curves.size(); ++i) {
         for (size_t c = 0; c < 3; ++c) {
@@ -516,16 +537,14 @@ void checkLiftedLegsStayApart() {
   auto* slope = peelReleaseStart(sRoute, 7, 315, 136, 315, 104);
   assert(slope);
   assert(peelReleaseStep(slope, 450, 165, sBuffer.data(), sBytes));
-  const auto slopeFrame = readReleaseFrame(sBuffer);
-  const Point slopeSeam = slopeFrame.firstLifted == 0
-      ? Point{60, 180}
-      : slopeFrame.curves[slopeFrame.firstLifted - 1][2];
+  const auto slopeFrame = readReleaseFrame(sBuffer, 7);
+  const Point slopeSeam = slopeFrame.start;
   assert(slopeSeam.x < 160.0f);
   std::vector<Point> slopeLeft;
   std::vector<Point> slopeRight;
   bool pastSlopePin = false;
-  for (size_t i = slopeFrame.firstLifted; i < slopeFrame.endLifted; ++i) {
-    const Point start = i == 0 ? Point{60, 180} : slopeFrame.curves[i - 1][2];
+  for (size_t i = 0; i < slopeFrame.curves.size(); ++i) {
+    const Point start = i == 0 ? slopeFrame.start : slopeFrame.curves[i - 1][2];
     auto& targetVec = pastSlopePin ? slopeRight : slopeLeft;
     if (targetVec.empty()) targetVec.push_back(start);
     for (int s = 1; s <= 12; ++s) {
@@ -555,14 +574,14 @@ void checkLiftedLegsStayApart() {
     auto* s = peelReleaseStart(sRoute, 7, px, py, px, py - 32);
     assert(s);
     assert(peelReleaseStep(s, tx, ty, sBuffer.data(), sBytes));
-    const auto f = readReleaseFrame(sBuffer);
+    const auto f = readReleaseFrame(sBuffer, 7);
     Legs legs;
     legs.pin = f.pin;
-    legs.leftSeam = f.firstLifted == 0 ? Point{60, 180} : f.curves[f.firstLifted - 1][2];
-    legs.rightSeam = f.curves[f.endLifted - 1][2];
+    legs.leftSeam = f.start;
+    legs.rightSeam = f.curves.back()[2];
     bool past = false;
-    for (size_t i = f.firstLifted; i < f.endLifted; ++i) {
-      const Point start = i == 0 ? Point{60, 180} : f.curves[i - 1][2];
+    for (size_t i = 0; i < f.curves.size(); ++i) {
+      const Point start = i == 0 ? f.start : f.curves[i - 1][2];
       auto& vec = past ? legs.right : legs.left;
       if (vec.empty()) vec.push_back(start);
       for (int k = 1; k <= 12; ++k) {
@@ -648,10 +667,10 @@ void checkLiftedLegsStayApart() {
     auto* sweep = peelReleaseStart(sRoute, 7, 301.60f, 122.30f, 301.60f, 90.30f);
     assert(sweep);
     assert(peelReleaseStep(sweep, 417.94f, 120.0f, sBuffer.data(), sBytes));
-    auto previous = readReleaseFrame(sBuffer);
+    auto previous = readReleaseFrame(sBuffer, 7);
     for (int y = 122; y <= 176; y += 2) {
       assert(peelReleaseStep(sweep, 417.94f, static_cast<float>(y), sBuffer.data(), sBytes));
-      const auto current = readReleaseFrame(sBuffer);
+      const auto current = readReleaseFrame(sBuffer, 7);
       if (current.curves.size() == previous.curves.size()) {
         for (size_t i = 0; i < current.curves.size(); ++i) {
           for (size_t c = 0; c < 3; ++c) {
@@ -662,6 +681,40 @@ void checkLiftedLegsStayApart() {
       previous = current;
     }
     peelReleaseDestroy(sweep);
+  }
+  {
+    // pull.peel: crossing the valley corner (600, 280) on a vertical pull stays smooth.
+    auto* pull = peelReleaseStart(sRoute, 7, 512.15f, 264.33f, 512.15f, 232.33f);
+    assert(pull);
+    assert(peelReleaseStep(pull, 522.0f, 170.0f, sBuffer.data(), sBytes));
+    auto previous = readReleaseFrame(sBuffer, 7);
+    for (int y = 168; y >= 136; y -= 2) {
+      assert(peelReleaseStep(pull, 522.0f, static_cast<float>(y), sBuffer.data(), sBytes));
+      const auto current = readReleaseFrame(sBuffer, 7);
+      assert(current.curves.size() == 2 && previous.curves.size() == 2);
+      for (size_t i = 0; i < 2; ++i) {
+        for (size_t c = 0; c < 3; ++c) {
+          assert(distance(current.curves[i][c], previous.curves[i][c]) < 8.0f);
+        }
+      }
+      previous = current;
+    }
+    peelReleaseDestroy(pull);
+  }
+  {
+    // pull (1).peel: peeling just past (600, 280) holds the valley floor direction
+    // without bulging below the corner.
+    const Legs legs = replayLegs(549.45f, 275.06f, 594.34f, 184.35f);
+    for (const Point p : legs.right) assert(p.y <= 280.5f);
+  }
+  {
+    // pull (2).peel: pulling up-right from the flat top stays tangent to the held
+    // segment instead of dipping downward toward the corner (240, 85).
+    const Legs legs = replayLegs(283.26f, 115.36f, 338.90f, 51.80f);
+    for (const Point p : legs.left) {
+      const float lineY = 80.0f + (p.x - 160.0f) * (5.0f / 80.0f);
+      assert(p.y <= lineY + 0.5f);
+    }
   }
 }
 

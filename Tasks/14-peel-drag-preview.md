@@ -2,9 +2,11 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Implemented. iOS pod builds pending.
+Status: Completed
 
 Complexity: High
+
+The standalone model and viewer are complete. iOS pod builds remain unverified.
 
 ## Objective
 
@@ -12,14 +14,14 @@ Build a shared C++ flexible cord and an interactive viewer that uses the same co
 
 ## Non-goals
 
-- Peel joints, release rules, and sticky fill, which belong to tasks 15 and 16.
+- Progressive peel belongs to [task 15](15-peel-cuts-and-release.md). Sticky release and fill belong to [task 18](18-sticky-grip-and-fill.md).
 - Public API and map SDK integration, which task 17 adds for both flexible cord and peel.
 - A physics library, custom renderer, or time-integrated solver.
 
 ## Read before editing
 
 - [Architecture](../docs/architecture.md) and [lab instructions](../lab/AGENTS.md).
-- [Native geometry example](../native/RouteGeometry.hpp) and [C++ test runner](../lab/run-cpp-tests.ps1).
+- [Native geometry example](../core/RouteGeometry.hpp) and [C++ test runner](../lab/run-cpp-tests.ps1).
 - [MapDragGesture](../ios/MapDragGesture.swift) and [SurfaceDrag](../android/src/main/java/com/margelo/nitro/mapssession/SurfaceDrag.kt) for offset and touch event ownership.
 - [Android library target](../android/CMakeLists.txt), [JNI registration](../android/src/main/cpp/OnLoad.cpp), [podspec](../ReactNativeMaps.podspec), and its [Swift–C++ settings](../nitrogen/generated/ios/ReactNativeMaps+autolinking.rb). Check the published source allowlist in [package.json](../package.json).
 
@@ -30,9 +32,9 @@ Build a shared C++ flexible cord and an interactive viewer that uses the same co
 
 ## Steps
 
-1. Add `native/PeelDrag.hpp` and `native/PeelDrag.cpp`. Use the raw press, projected route in display points, and first offset target `T₀` to establish the session. Locate the nearest point `G` on the route under the press. The start frame exposes the unloaded fit. Each drag frame moves the grabbed point by the target's displacement from `T₀`, so the long press leaves the route in place. A straight connector joins the grab to the pin. Both sides of the cord meet at the grab, and the route ends stay fixed. Updates are a pure function of the target, with no time-based easing. Task 15 adds resistance to the sticky mode of the same model.
+1. Add `core/PeelDrag.hpp` and `core/PeelDrag.cpp`. Use the raw press, projected route in display points, and first offset target `T₀` to establish the session. Locate the nearest point `G` on the route under the press. The start frame exposes the unloaded fit. Each drag frame moves the grabbed point by the target's displacement from `T₀`, so the long press leaves the route in place. A straight connector joins the grab to the pin. Both sides of the cord meet at the grab, and the route ends stay fixed. Updates are a pure function of the target, with no time-based easing.
 2. Start with one cubic per side with a shared tangent at the grab. Use the original span to initialize the shape. Reserve a bounded number of extra cubics for important bends. Shorten the handles as the pull increases and verify that easing back avoids kinks and loops. Record curve capacity and the screen-space tolerance used to compare the initial fit with the original route. Try direct control points first. Use [Schneider’s fit](https://github.com/erich666/GraphicsGems/blob/master/gems/FitCurves.c) as a reference only if the straight, sharp-bend, or S-curve fixtures miss that tolerance. Run fitting at setup and reuse the results during moves.
-3. Add replay fixtures under `lab/test/fixtures/peel/` and a C++ test in `lab/test/`. Extend the runner to link the shared implementation for these tests and keep existing tests working. Use one documented, diffable replay format with projected points, press, timestamped offset targets, and options. Task 15 adds anchor data for sticky fixtures. Both the viewer and headless runner must consume recordings made by the viewer.
+3. Add replay fixtures under `lab/test/fixtures/peel/` and a C++ test in `lab/test/`. Extend the runner to link the shared implementation for these tests and keep existing tests working. Use one documented, diffable replay format with projected points, press, timestamped offset targets, and options. Both the viewer and headless runner must consume recordings made by the viewer.
 4. Add a viewer under `lab/peel-viewer/` and a launcher at `lab/run-peel-viewer.ps1`. Compile the same C++ sources with Emscripten to `lab/build/peel-viewer/`, serve the viewer on loopback, and render the cubic commands in a browser canvas. Expose pull and bend controls, original-route reference, pause, single-step, replay, and trace export. Preview changes must exercise the production geometry through the WebAssembly adapter. Document the launch command and prerequisites in the viewer directory.
 5. Expose private `start`, `step`, and `destroy` operations over an opaque session with a bounded output buffer. Add one fixture that invokes them before gesture integration:
    - Android registers a thin adapter in the existing `JNI_OnLoad` and compiles the shared model in the current CMake target. Allocate one native-order direct `ByteBuffer` per session. Verify the address and capacity at start. Hold a JNI global reference until destroy. Publish the curve count and bounded 32-bit path coordinates in a documented layout. Reuse the buffer on every update.

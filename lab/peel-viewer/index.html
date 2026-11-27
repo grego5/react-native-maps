@@ -4,30 +4,54 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flexible cord viewer</title>
 <style>
-  body { margin: 2rem auto; padding: 0 1rem; max-width: 60rem; font: 16px system-ui, sans-serif; color: #172137; background: #f5f7fc; }
-  h1 { margin-bottom: .5rem; }
-  canvas { width: 100%; background: white; border: 1px solid #b9c5d8; border-radius: 8px; touch-action: none; }
-  .controls { display: flex; gap: 1rem; flex-wrap: wrap; align-items: center; margin: 1rem 0; }
-  label { display: inline-flex; gap: .4rem; align-items: center; }
-  button, select, input { font: inherit; }
+  body { box-sizing: border-box; margin: 0 auto; padding: 1rem; max-width: 80rem; font: 16px system-ui, sans-serif; color: #172137; background: #f5f7fc; }
+  h1 { margin: 0 0 .5rem; }
+  header p { margin: 0 0 1rem; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .stage { display: grid; place-items: center; }
+  canvas { display: block; width: min(100%, calc(65dvh * 4 / 3), 840px); height: auto; background: white; outline: 1px solid #b9c5d8; border-radius: 8px; touch-action: none; }
+  .controls { display: flex; flex-wrap: wrap; gap: .65rem; align-items: center; }
+  aside { min-width: 0; }
+  label { display: inline-flex; min-width: 0; max-width: 100%; gap: .4rem; align-items: center; flex-wrap: wrap; }
+  .trace-file { display: grid; width: 100%; }
+  .trace-file input { box-sizing: border-box; width: 100%; min-width: 0; }
+  button, select, input { font: inherit; max-width: 100%; }
   button { padding: .3rem .65rem; }
+  .buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 0 0 100%; gap: .35rem; }
+  .buttons button { padding-inline: .4rem; }
+  #status { margin: .75rem 0 0; }
+  @media (min-width: 44rem) {
+    body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
+    main { grid-template-columns: minmax(0, 1fr) 15rem; min-height: 0; }
+    .stage { container-type: size; }
+    canvas { width: min(100cqw, calc(100cqh * 4 / 3), 840px); }
+    aside { overflow-y: auto; }
+  }
 </style>
+<header>
 <h1>Flexible cord viewer</h1>
 <p>Start on the route and drag. The lifted cord is blue. Held route segments stay gray.</p>
+</header>
+<main>
+<div class="stage">
+  <canvas id="canvas" width="840" height="630" aria-label="Flexible cord preview"></canvas>
+</div>
+<aside>
 <div class="controls">
   <label>Mode <select id="mode"><option value="release">Progressive release</option><option value="flexible">Flexible cord</option></select></label>
   <label>Bend <select id="bend"><option value="straight-default">Straight</option><option value="sharp-zero">Sharp bend</option><option value="s-default" selected>S-curve</option></select></label>
   <label>Pull <input id="pull" type="range" min="-160" max="160" value="0"></label>
   <label><input id="reference" type="checkbox" checked> Original route</label>
   <label><input id="offset" type="checkbox" checked> 32-point lift</label>
-</div>
-<canvas id="canvas" width="760" height="380" aria-label="Flexible cord preview"></canvas>
-<div class="controls">
-  <button id="replay">Replay</button>
-  <button id="pause">Pause</button>
-  <button id="step">Single-step</button>
-  <button id="export">Export trace</button>
-  <label>Open trace <input id="import" type="file" accept=".peel,text/plain"></label>
+  <div class="buttons" role="group" aria-label="Replay and export">
+    <button id="replay">Replay</button>
+    <button id="pause">Pause</button>
+    <button id="step">Single-step</button>
+    <button id="export">Export trace</button>
+  </div>
+  <label class="trace-file">Open trace <input id="import" type="file" accept=".peel,text/plain"></label>
 </div>
 <p id="status" role="status"></p>
+</aside>
+</main>
 <script type="module" src="./viewer.js"></script>

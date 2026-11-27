@@ -59,6 +59,8 @@ struct PeelDragSession {
   size_t grab = 0;
   // The first target. Later targets move the grab by their displacement from it.
   Point origin;
+  double leftRestLength = 0;
+  double rightRestLength = 0;
 };
 
 namespace {
@@ -66,30 +68,50 @@ namespace {
 void writeFrame(const PeelDragSession& session, Point target, void* output);
 
 void fit(PeelDragSession& session, const std::vector<Point>& route, size_t grab) {
+  struct SpanError {
+    double error;
+    size_t split;
+  };
+  const auto measureSpan = [&](size_t startIdx, size_t endIdx) -> SpanError {
+    SpanError best{1.5, 0};
+    const Point a = route[startIdx];
+    const Point b = route[endIdx];
+    for (size_t i = startIdx + 1; i < endIdx; ++i) {
+      const double error = length(route[i] - (a + (b - a) * projection(route[i], a, b)));
+      if (error > best.error) {
+        best.error = error;
+        best.split = i;
+      }
+    }
+    return best;
+  };
+
   std::array<size_t, peelDragMaxCurves + 1> indices{0, grab, route.size() - 1};
+  std::array<SpanError, peelDragMaxCurves> spans{};
   session.count = 3;
+  spans[0] = measureSpan(indices[0], indices[1]);
+  spans[1] = measureSpan(indices[1], indices[2]);
   // Split the worst span first. Reserve half a point of the 2-point tolerance
   // for the cubic controls. At capacity retain the most significant bends.
   while (session.count < indices.size()) {
     double worst = 1.5;
     size_t split = 0;
     size_t span = 0;
-    for (size_t end = 1; end < session.count; ++end) {
-      const Point a = route[indices[end - 1]];
-      const Point b = route[indices[end]];
-      for (size_t i = indices[end - 1] + 1; i < indices[end]; ++i) {
-        const double error = length(route[i] - (a + (b - a) * projection(route[i], a, b)));
-        if (error > worst) {
-          worst = error;
-          split = i;
-          span = end;
-        }
+    for (size_t k = 0; k + 1 < session.count; ++k) {
+      if (spans[k].split != 0 && spans[k].error > worst) {
+        worst = spans[k].error;
+        split = spans[k].split;
+        span = k + 1;
       }
     }
     if (split == 0) break;
     std::move_backward(indices.begin() + span, indices.begin() + session.count,
                        indices.begin() + session.count + 1);
     indices[span] = split;
+    std::move_backward(spans.begin() + span, spans.begin() + (session.count - 1),
+                       spans.begin() + session.count);
+    spans[span - 1] = measureSpan(indices[span - 1], indices[span]);
+    spans[span] = measureSpan(indices[span], indices[span + 1]);
     ++session.count;
   }
 
@@ -112,6 +134,9 @@ void fit(PeelDragSession& session, const std::vector<Point>& route, size_t grab)
     }
     session.knots[i] = {route[source], weight, {}};
   }
+  const Point restGrab = session.knots[session.grab].point;
+  session.leftRestLength = length(restGrab - session.knots.front().point);
+  session.rightRestLength = length(restGrab - session.knots[session.count - 1].point);
 
   for (size_t i = 0; i < session.count; ++i) {
     const Point point = session.knots[i].point;
@@ -201,8 +226,7 @@ void writeFrame(const PeelDragSession& session, Point target, void* output) {
   const Point movedGrab = restGrab + displacement;
   const Point leftAnchor = session.knots.front().point;
   const Point rightAnchor = session.knots[count - 1].point;
-  const auto straighteningFor = [&](Point anchor) {
-    const double restLength = length(restGrab - anchor);
+  const auto straighteningFor = [&](Point anchor, double restLength) {
     const double chordLength = length(movedGrab - anchor);
     const double stretch = std::max(0.0, chordLength - restLength);
     const double easingDistance = std::max(24.0, restLength / 5);
@@ -214,8 +238,8 @@ void writeFrame(const PeelDragSession& session, Point target, void* output) {
     const double progress = std::max(extension, compression);
     return progress * progress * (3 - 2 * progress);
   };
-  const double leftStraightening = straighteningFor(leftAnchor);
-  const double rightStraightening = straighteningFor(rightAnchor);
+  const double leftStraightening = straighteningFor(leftAnchor, session.leftRestLength);
+  const double rightStraightening = straighteningFor(rightAnchor, session.rightRestLength);
   std::array<Point, peelDragMaxCurves + 1> points;
   std::array<Point, peelDragMaxCurves + 1> handles;
   for (size_t i = 0; i < count; ++i) {
@@ -229,13 +253,24 @@ void writeFrame(const PeelDragSession& session, Point target, void* output) {
     points[i] = relaxed + (straight - relaxed) * straightening;
   }
   points[session.grab] = movedGrab;
+  struct MovingSpan {
+    Point delta;
+    Point dir;
+    double size;
+  };
+  std::array<MovingSpan, peelDragMaxCurves> spans;
+  for (size_t i = 0; i + 1 < count; ++i) {
+    const Point delta = points[i + 1] - points[i];
+    const double size = length(delta);
+    spans[i] = {delta, size > 0 ? delta * (1 / size) : Point{}, size};
+  }
   const double motion = length(displacement);
   const double smoothing = motion / (motion + 24);
   for (size_t i = 0; i < count; ++i) {
-    const Point before = i > 0 ? points[i] - points[i - 1] : points[1] - points[0];
-    const Point after = i + 1 < count ? points[i + 1] - points[i] : before;
-    const Point movingHandle = unit(unit(before) + unit(after)) *
-        (std::min(length(before), length(after)) / 3);
+    const MovingSpan& before = i > 0 ? spans[i - 1] : spans[0];
+    const MovingSpan& after = i + 1 < count ? spans[i] : before;
+    const Point movingHandle = unit(before.dir + after.dir) *
+        (std::min(before.size, after.size) / 3);
     const Point restingHandle = session.knots[i].handle;
     // Follow the moving spans so the old bend direction cannot create a wiggle.
     const Point handle = restingHandle + (movingHandle - restingHandle) * smoothing;
@@ -247,8 +282,9 @@ void writeFrame(const PeelDragSession& session, Point target, void* output) {
     const double size = length(handles[i]);
     if (size == 0) continue;
     double scale = 1;
-    if (i > 0) scale = std::min(scale, dot(handles[i], points[i] - points[i - 1]) / (3 * size * size));
-    if (i + 1 < count) scale = std::min(scale, dot(handles[i], points[i + 1] - points[i]) / (3 * size * size));
+    const double denom = 3 * size * size;
+    if (i > 0) scale = std::min(scale, dot(handles[i], spans[i - 1].delta) / denom);
+    if (i + 1 < count) scale = std::min(scale, dot(handles[i], spans[i].delta) / denom);
     handles[i] = handles[i] * std::max(0.0, scale);
   }
 
@@ -277,15 +313,16 @@ struct PeelReleaseSession {
   struct Vertex {
     Point point;
     double distance;
+    size_t sourceIndex;
   };
 
   std::vector<Vertex> route;
   Point grab;
-  Point firstTarget;
   double grabDistance;
   double r0;
   double leftLimit;
   double rightLimit;
+  size_t pointCount;
   size_t outputBytes;
 
   Point pointAt(double distance) const {
@@ -303,7 +340,7 @@ namespace {
 
 constexpr double initialPeelSpan = 24;
 constexpr double peelStretchRatio = 0.25;
-constexpr double seamTangentWindow = 6;
+constexpr double seamTangentWindow = 48;
 constexpr double maxTurnHandle = 56;
 constexpr double inwardGapRatio = 0.32;
 constexpr double boundaryStraightenSpan = 24;
@@ -399,9 +436,17 @@ LegCubic makeLegCubic(const PeelReleaseSession& session, double seam, double pee
 
   const Point cHat = chord * (1.0 / chordLen);
   const double intoSign = std::copysign(1.0, span);
-  const Point routeDir = session.pointAt(seam + seamTangentWindow) -
-                         session.pointAt(seam - seamTangentWindow);
-  const Point intoLift = length(routeDir) > 1e-6 ? unit(routeDir) * intoSign : cHat;
+  // Hold the pre-corner curve direction along the lifted route when it turns
+  // toward the target (avoiding a bulge past a concave corner), but keep the
+  // held segment's tangent when the lifted route turns away from the target.
+  const Point heldVec = session.pointAt(seam + 6) - session.pointAt(seam - 6);
+  const Point heldDir = length(heldVec) > 1e-6 ? unit(heldVec) * intoSign : cHat;
+  const double tangentSpan = std::min(peeledU, seamTangentWindow);
+  const Point liftedVec = session.pointAt(seam + intoSign * tangentSpan) - anchor;
+  const Point liftedDir = length(liftedVec) > 1e-6 ? unit(liftedVec) : heldDir;
+  const double holdCorner = smoothstep((dot(liftedDir, cHat) - dot(heldDir, cHat)) / 0.15);
+  const Point intoRaw = heldDir + (liftedDir - heldDir) * holdCorner;
+  const Point intoLift = length(intoRaw) > 1e-6 ? unit(intoRaw) : heldDir;
 
   const double alignment = std::clamp(dot(intoLift, cHat), -1.0, 1.0);
   const double turn = 0.5 * (1.0 - alignment);
@@ -414,35 +459,9 @@ LegCubic makeLegCubic(const PeelReleaseSession& session, double seam, double pee
   const double hairpinLimit = alignment < 0 ? std::max(12.0, perpLen * 1.35) : chordLen;
   const double turnHandle = std::min({maxTurnHandle, chordLen * 0.75, hairpinLimit});
   const double inwardLimit = std::min(maxTurnHandle, anchorGap * inwardGapRatio);
-  double h0 = std::min(
+  const double h0 = std::min(
       straightHandle + (turnHandle - straightHandle) * turnSmooth * boundaryEase,
       inwardLimit);
-
-  // Limit h0 when the lifted route turns away from intoLift toward the chord so
-  // the curve bends right at the corner without punching below the route floor.
-  const double bulgeSide = cHat.x * intoLift.y - cHat.y * intoLift.x;
-  const double bulgeSign = bulgeSide >= 0 ? 1.0 : -1.0;
-  const double chordTurn = -bulgeSide;
-  const double cornerTurnGate = smoothstep(std::abs(chordTurn) / 0.15);
-  if (cornerTurnGate > 0 && h0 > 1e-6 && peeledU > 1e-6) {
-    const Point nTurn = chordTurn >= 0 ? Point{-intoLift.y, intoLift.x}
-                                       : Point{intoLift.y, -intoLift.x};
-    constexpr int cornerSteps = 12;
-    const double sampleSpan = std::min(peeledU, h0);
-    const double ds = sampleSpan / cornerSteps;
-    double allow = 0;
-    for (int i = 0; i < cornerSteps; ++i) {
-      const Point seg = session.pointAt(seam + intoSign * ((i + 1) * ds)) -
-                        session.pointAt(seam + intoSign * (i * ds));
-      const double segLen = length(seg);
-      if (segLen < 1e-6) continue;
-      const double turnIn = dot(seg, nTurn) / segLen;
-      allow += ds * (1.0 - smoothstep(turnIn / 0.20));
-    }
-    const double cornerAllowance = 16.0 + 8.0 * smoothstep(alignment + 0.5);
-    const double cappedH0 = std::min(h0, allow + cornerAllowance);
-    h0 += (cappedH0 - h0) * cornerTurnGate;
-  }
 
   const Point p1Curve = anchor + intoLift * h0;
   const Point v = target - p1Curve;
@@ -456,14 +475,19 @@ LegCubic makeLegCubic(const PeelReleaseSession& session, double seam, double pee
   // If any lifted polyline segment between seam and grab has already turned across
   // the chord to the opposite side from intoLift (wrapping over a convex peak),
   // straighten the base leg so it never domes outward or jumps when grab crosses the chord.
+  const double bulgeSide = cHat.x * intoLift.y - cHat.y * intoLift.x;
+  const double bulgeSign = bulgeSide >= 0 ? 1.0 : -1.0;
   const double segStart = std::min(seam, session.grabDistance);
   const double segEnd = std::max(seam, session.grabDistance);
   const double baseSide = std::abs(bulgeSide);
   double minSegSide = baseSide;
-  for (size_t i = 1; i < session.route.size(); ++i) {
-    const auto& a = session.route[i - 1];
-    const auto& b = session.route[i];
-    if (b.distance <= segStart || a.distance >= segEnd) continue;
+  auto segIt = std::upper_bound(session.route.begin(), session.route.end(), segStart,
+      [](double value, const PeelReleaseSession::Vertex& vertex) { return value < vertex.distance; });
+  if (segIt == session.route.begin()) ++segIt;
+  for (; segIt != session.route.end(); ++segIt) {
+    const auto& a = *(segIt - 1);
+    const auto& b = *segIt;
+    if (a.distance >= segEnd) break;
     const Point seg = (b.point - a.point) * intoSign;
     const double segLen = length(seg);
     if (segLen < 1e-6) continue;
@@ -570,7 +594,6 @@ void writeReleaseFrame(const PeelReleaseSession& session, Point target, void* ou
   const double rightU = peelDistance(session, 1, session.rightLimit, target);
   const double leftEnd = session.grabDistance - leftU;
   const double rightEnd = session.grabDistance + rightU;
-  const std::array breaks{leftEnd, session.grabDistance, rightEnd};
 
   const Point leftAnchor = session.pointAt(leftEnd);
   const Point rightAnchor = session.pointAt(rightEnd);
@@ -582,34 +605,56 @@ void writeReleaseFrame(const PeelReleaseSession& session, Point target, void* ou
   const LegCubic rightLeg = avoidOtherLeg(baseRight, baseLeft);
   const double shaping = smoothstep(length(target - session.grab) / releaseRampDistance);
 
-  auto* bytes = static_cast<unsigned char*>(output);
-  const float pin[]{static_cast<float>(target.x), static_cast<float>(target.y)};
-  std::memcpy(bytes + 5 * sizeof(uint32_t), pin, sizeof(pin));
-  uint32_t count = 0;
-  uint32_t firstLifted = 0;
-  uint32_t endLifted = 0;
-  size_t split = 0;
+  uint32_t leftHeldCount = 0;
+  if (leftEnd > 0) {
+    const auto it = std::lower_bound(session.route.begin(), session.route.end(), leftEnd,
+        [](const PeelReleaseSession::Vertex& vertex, double value) { return vertex.distance < value; });
+    if (it != session.route.begin()) {
+      leftHeldCount = static_cast<uint32_t>((it - 1)->sourceIndex + 1);
+    }
+  }
+  uint32_t rightHeldStart = static_cast<uint32_t>(session.pointCount);
+  if (rightEnd < session.route.back().distance) {
+    const auto it = std::upper_bound(session.route.begin(), session.route.end(), rightEnd,
+        [](double value, const PeelReleaseSession::Vertex& vertex) { return value < vertex.distance; });
+    if (it != session.route.end()) {
+      rightHeldStart = static_cast<uint32_t>(it->sourceIndex);
+    }
+  }
 
-  for (size_t i = 1; i < session.route.size(); ++i) {
-    const auto& a = session.route[i - 1];
-    const auto& b = session.route[i];
-    const Point tangent = (b.point - a.point) * (1 / (b.distance - a.distance));
-    double from = a.distance;
-    while (from < b.distance) {
-      while (split < breaks.size() && breaks[split] <= from) ++split;
-      const double to = split < breaks.size() ? std::min(b.distance, breaks[split]) : b.distance;
-      const bool held = to <= leftEnd || from >= rightEnd;
-      const Point sourceStart = a.point + tangent * (from - a.distance);
-      const Point sourceEnd = a.point + tangent * (to - a.distance);
-      Point first{};
-      Point second{};
-      Point end{};
-      if (held) {
-        const Point step = (sourceEnd - sourceStart) * (1.0 / 3.0);
-        first = sourceStart + step;
-        second = sourceEnd - step;
-        end = sourceEnd;
-      } else {
+  auto* bytes = static_cast<unsigned char*>(output);
+  const float anchors[]{static_cast<float>(target.x), static_cast<float>(target.y),
+                        static_cast<float>(leftAnchor.x), static_cast<float>(leftAnchor.y)};
+  std::memcpy(bytes + 3 * sizeof(uint32_t), anchors, sizeof(anchors));
+  uint32_t count = 0;
+  const auto appendCurve = [&](Point first, Point second, Point end) {
+    const float curve[]{static_cast<float>(first.x), static_cast<float>(first.y),
+                        static_cast<float>(second.x), static_cast<float>(second.y),
+                        static_cast<float>(end.x), static_cast<float>(end.y)};
+    std::memcpy(bytes + releaseHeaderBytes + count * releaseCurveBytes, curve, sizeof(curve));
+    ++count;
+  };
+
+  if (shaping >= 1.0) {
+    appendCurve(leftLeg.p1, leftLeg.p2, target);
+    appendCurve(rightLeg.p2, rightLeg.p1, rightAnchor);
+  } else {
+    auto segIt = std::upper_bound(session.route.begin(), session.route.end(), leftEnd,
+        [](double value, const PeelReleaseSession::Vertex& vertex) { return value < vertex.distance; });
+    if (segIt == session.route.begin()) ++segIt;
+    for (; segIt != session.route.end(); ++segIt) {
+      const auto& a = *(segIt - 1);
+      const auto& b = *segIt;
+      if (a.distance >= rightEnd) break;
+      double from = std::max(a.distance, leftEnd);
+      const double segEnd = std::min(b.distance, rightEnd);
+      const Point tangent = (b.point - a.point) * (1 / (b.distance - a.distance));
+      while (from < segEnd) {
+        const double to = (from < session.grabDistance && session.grabDistance < segEnd)
+            ? session.grabDistance
+            : segEnd;
+        const Point sourceStart = a.point + tangent * (from - a.distance);
+        const Point sourceEnd = a.point + tangent * (to - a.distance);
         const LegCubic& leg = to <= session.grabDistance ? leftLeg : rightLeg;
         const double u0 = (from - leg.seam) / leg.span;
         const double u1 = (to - leg.seam) / leg.span;
@@ -629,29 +674,23 @@ void writeReleaseFrame(const PeelReleaseSession& session, Point target, void* ou
         const Point r1 = r0 + d0 * (arcSpan / 3.0);
         const Point r2 = r3 - d1 * (arcSpan / 3.0);
 
-        first = r1 + (q1 - r1) * shaping;
-        second = r2 + (q2 - r2) * shaping;
-        end = to == session.grabDistance ? target : r3 + (q3 - r3) * shaping;
+        appendCurve(
+            r1 + (q1 - r1) * shaping,
+            r2 + (q2 - r2) * shaping,
+            to == session.grabDistance ? target : r3 + (q3 - r3) * shaping);
+        from = to;
       }
-      const float curve[]{static_cast<float>(first.x), static_cast<float>(first.y),
-                          static_cast<float>(second.x), static_cast<float>(second.y),
-                          static_cast<float>(end.x), static_cast<float>(end.y)};
-      std::memcpy(bytes + releaseHeaderBytes + count * releaseCurveBytes, curve, sizeof(curve));
-      ++count;
-      if (to <= leftEnd) firstLifted = count;
-      if (to <= rightEnd) endLifted = count;
-      from = to;
     }
   }
-  const uint32_t header[]{count, firstLifted, endLifted, firstLifted, endLifted};
+  const uint32_t header[]{count, leftHeldCount, rightHeldStart};
   std::memcpy(bytes, header, sizeof(header));
 }
 
 } // namespace
 
 size_t peelReleaseOutputBytes(size_t pointCount) noexcept {
-  if (pointCount < 2 || pointCount > (UINT32_MAX - releaseHeaderBytes) / releaseCurveBytes - 6) return 0;
-  return releaseHeaderBytes + (pointCount + 6) * releaseCurveBytes;
+  if (pointCount < 2 || pointCount > (UINT32_MAX - releaseHeaderBytes) / releaseCurveBytes - 2) return 0;
+  return releaseHeaderBytes + (pointCount + 2) * releaseCurveBytes;
 }
 
 PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
@@ -665,12 +704,12 @@ PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
       const Point point{routeXY[2 * i], routeXY[2 * i + 1]};
       if (!valid(point)) return nullptr;
       if (session->route.empty()) {
-        session->route.push_back({point, 0});
+        session->route.push_back({point, 0, i});
         continue;
       }
       const auto& previous = session->route.back();
       const double distance = previous.distance + length(point - previous.point);
-      if (distance > previous.distance) session->route.push_back({point, distance});
+      if (distance > previous.distance) session->route.push_back({point, distance, i});
     }
     if (session->route.size() < 2) return nullptr;
     double nearest = std::numeric_limits<double>::infinity();
@@ -689,10 +728,10 @@ PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
     const double inset = std::min(0.01, total / 4);
     session->grabDistance = std::clamp(grabDistance, inset, total - inset);
     session->grab = session->pointAt(session->grabDistance);
-    session->firstTarget = target;
     session->r0 = length(target - session->grab);
     session->leftLimit = session->grabDistance;
     session->rightLimit = total - session->grabDistance;
+    session->pointCount = pointCount;
     session->outputBytes = peelReleaseOutputBytes(pointCount);
     return session.release();
   } catch (...) {
@@ -700,7 +739,7 @@ PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
   }
 }
 
-bool peelReleaseStep(PeelReleaseSession* session, float targetX, float targetY,
+bool peelReleaseStep(const PeelReleaseSession* session, float targetX, float targetY,
                      void* output, size_t outputBytes) noexcept {
   const Point target{targetX, targetY};
   if (!session || !output || outputBytes < session->outputBytes || !valid(target)) return false;

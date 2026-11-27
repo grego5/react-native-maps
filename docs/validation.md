@@ -43,7 +43,7 @@ adb shell am instrument -w -e fixture $fixture -e frames $frames com.margelo.nit
 For a standalone Swift bridge check on Mac, from the repo root after the C++ tests:
 
 ```sh
-xcrun clang++ -std=c++20 -c native/PeelDrag.cpp -o lab/build/cpp-tests/PeelDrag.o
+xcrun clang++ -std=c++20 -c core/PeelDrag.cpp -o lab/build/cpp-tests/PeelDrag.o
 xcrun swiftc -cxx-interoperability-mode=default -Xcc -std=c++20 -I ios/PeelDragNative ios/PeelDragBridge.swift lab/peel-viewer/PeelDragSmoke.swift lab/build/cpp-tests/PeelDrag.o -o lab/build/cpp-tests/PeelDragSmoke
 lab/build/cpp-tests/PeelDragSmoke lab/test/fixtures/peel/straight-default.peel lab/build/cpp-tests/peel-frames.txt
 ```

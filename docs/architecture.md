@@ -8,4 +8,4 @@ Native gesture coordinators assemble feature taps and own a claimed drag through
 
 [`src/MapSurface.nitro.ts`](../src/MapSurface.nitro.ts) defines the generated bindings. Run `npm run nitrogen` to regenerate them. Android Gradle and CMake and the iOS podspec compile the generated code alongside handwritten implementations. The package manifest declares `@grego5/react-native-maps`. The example installs the local package under the `react-native-maps` alias.
 
-The flexible cord lab uses the private `native/PeelDrag.cpp` model through WebAssembly and the Android and Swift smoke bridges. The model owns the fitted route snapshot. Each caller owns a reusable output frame and consumes it on the session thread. The current map presenters still use their existing drag previews.
+The flexible cord lab uses the private `core/PeelDrag.cpp` model through WebAssembly and the Android and Swift smoke bridges. The model owns the fitted route snapshot. Each caller owns a reusable output frame and consumes it on the session thread. The current map presenters still use their existing drag previews.

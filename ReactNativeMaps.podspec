@@ -26,8 +26,8 @@ Pod::Spec.new do |s|
   load File.join(__dir__, 'nitrogen/generated/ios/ReactNativeMaps+autolinking.rb')
 
   s.subspec 'Apple' do |apple|
-    apple.source_files = ['ios/*.swift', 'native/PeelDrag.{hpp,cpp}']
-    apple.private_header_files = 'native/PeelDrag.hpp'
+    apple.source_files = ['ios/*.swift', 'core/PeelDrag.{hpp,cpp}']
+    apple.private_header_files = 'core/PeelDrag.hpp'
     apple.preserve_paths = 'ios/PeelDragNative/module.modulemap'
     apple.pod_target_xcconfig = {
       'SWIFT_INCLUDE_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/ios/PeelDragNative"'

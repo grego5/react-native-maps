@@ -4,6 +4,9 @@ const model = await createModule();
 const byId = (id) => document.getElementById(id);
 const canvas = byId('canvas');
 const context = canvas.getContext('2d');
+const routeOffsetX = (canvas.width - 760) / 2;
+const routeOffsetY = (canvas.height - 380) / 2;
+context.translate(routeOffsetX, routeOffsetY);
 context.lineJoin = 'round';
 context.lineCap = 'round';
 const status = byId('status');
@@ -117,9 +120,7 @@ function show(index) {
 function draw() {
   const startPoint = trace.route[0];
   const count = model.HEAPU32[output / 4];
-  const frameStart = output / 4 + (trace.mode === 'release' ? 3 : 1);
-  const values = model.HEAPF32.subarray(frameStart, frameStart + 4 + count * 6);
-  context.clearRect(0, 0, canvas.width, canvas.height);
+  context.clearRect(-routeOffsetX, -routeOffsetY, canvas.width, canvas.height);
   if (!previewing) {
     context.beginPath();
     context.moveTo(...startPoint);
@@ -142,26 +143,60 @@ function draw() {
   }
 
   const release = trace.mode === 'release';
-  const firstFree = release ? model.HEAPU32[output / 4 + 3] : 0;
-  const endFree = release ? model.HEAPU32[output / 4 + 4] : count;
-  function stroke(from, to, color) {
-    if (from === to) return;
+  let targetX;
+  let targetY;
+  if (release) {
+    const leftHeldCount = model.HEAPU32[output / 4 + 1];
+    const rightHeldStart = model.HEAPU32[output / 4 + 2];
+    const header = model.HEAPF32.subarray(output / 4 + 3, output / 4 + 7);
+    const [pinX, pinY, startX, startY] = header;
+    targetX = pinX;
+    targetY = pinY;
+    const curves = model.HEAPF32.subarray(output / 4 + 7, output / 4 + 7 + count * 6);
+    const endX = curves[count * 6 - 2];
+    const endY = curves[count * 6 - 1];
+
+    if (leftHeldCount > 0) {
+      context.beginPath();
+      context.moveTo(...trace.route[0]);
+      for (let i = 1; i < leftHeldCount; i++) context.lineTo(...trace.route[i]);
+      context.lineTo(startX, startY);
+      context.strokeStyle = '#53647d';
+      context.lineWidth = 4;
+      context.stroke();
+    }
+    if (rightHeldStart < trace.route.length) {
+      context.beginPath();
+      context.moveTo(endX, endY);
+      for (let i = rightHeldStart; i < trace.route.length; i++) context.lineTo(...trace.route[i]);
+      context.strokeStyle = '#53647d';
+      context.lineWidth = 4;
+      context.stroke();
+    }
     context.beginPath();
-    context.moveTo(...(from === 0 ? startPoint : values.subarray(2 + from * 6, 4 + from * 6)));
-    for (let curve = from; curve < to; curve++) {
+    context.moveTo(startX, startY);
+    for (let curve = 0; curve < count; curve++) {
+      const i = curve * 6;
+      context.bezierCurveTo(...curves.subarray(i, i + 6));
+    }
+    context.strokeStyle = '#1b55b4';
+    context.lineWidth = 4;
+    context.stroke();
+  } else {
+    const values = model.HEAPF32.subarray(output / 4 + 1, output / 4 + 5 + count * 6);
+    context.beginPath();
+    context.moveTo(...startPoint);
+    for (let curve = 0; curve < count; curve++) {
       const i = 4 + curve * 6;
       context.bezierCurveTo(...values.subarray(i, i + 6));
     }
-    context.strokeStyle = color;
+    context.strokeStyle = '#1b55b4';
     context.lineWidth = 4;
     context.stroke();
-  }
-  stroke(0, firstFree, '#53647d');
-  stroke(endFree, count, '#53647d');
-  stroke(firstFree, endFree, '#1b55b4');
 
-  const [grabX, grabY, targetX, targetY] = values;
-  if (!release) {
+    const [grabX, grabY, x, y] = values;
+    targetX = x;
+    targetY = y;
     context.beginPath();
     context.moveTo(grabX, grabY);
     context.lineTo(targetX, targetY);
@@ -191,8 +226,8 @@ function addTarget([x, y]) {
 
 function canvasPoint(event) {
   const rect = canvas.getBoundingClientRect();
-  return [(event.clientX - rect.left) * canvas.width / rect.width,
-    (event.clientY - rect.top) * canvas.height / rect.height];
+  return [(event.clientX - rect.left) * canvas.width / rect.width - routeOffsetX,
+    (event.clientY - rect.top) * canvas.height / rect.height - routeOffsetY];
 }
 
 function isOnRoute([x, y]) {
