@@ -182,6 +182,12 @@ using namespace margelo::nitro::mapssession::views;
           : !newViewProps.dropRadius.hasSameValue(oldViewProps->dropRadius)) {
       swiftPart.setDropRadius(newViewProps.dropRadius.get());
     }
+    // clusterMarkers: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.clusterMarkers.isProvided()
+          : !newViewProps.clusterMarkers.hasSameValue(oldViewProps->clusterMarkers)) {
+      swiftPart.setClusterMarkers(newViewProps.clusterMarkers.get());
+    }
     // onDrag: optional
     if (oldViewProps == nullptr
           ? newViewProps.onDrag.isProvided()

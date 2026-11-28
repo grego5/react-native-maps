@@ -30,8 +30,14 @@ export type { MapDragEvent, MapDragPhase, MapFeatureHits, MapPoint, MapPoiTap, M
 
 /** A marker image: `{ uri, scale }` or a `require()` asset. */
 export type ImageSource = MarkerImage | ImageRequireSource;
-export type MapMarker = Omit<NativeMapMarker, 'image'> & { image?: ImageSource };
-export type DragPreview = Omit<NativeDragPreview, 'image'> & { image?: ImageSource };
+export type MapMarker = Omit<NativeMapMarker, 'image' | 'hoverImage'> & {
+  image?: ImageSource;
+  hoverImage?: ImageSource;
+};
+export type DragPreview = Omit<NativeDragPreview, 'image' | 'hoverImage'> & {
+  image?: ImageSource;
+  hoverImage?: ImageSource;
+};
 export type RouteDrag = (
   | { anchors: NonNullable<NativeRouteDrag['anchors']>; anchorMarkerIds?: never; preview?: DragPreview }
   | { anchorMarkerIds: NonNullable<NativeRouteDrag['anchorMarkerIds']>; anchors?: never; preview?: DragPreview }
@@ -60,6 +66,8 @@ export type MapSurfaceProps = Omit<ViewProps, 'children'> & MapOptions & {
   pinDragPreview?: DragPreview;
   /** Display points added around each drop-target marker's icon bounds for `hover` and `end` hit testing. Defaults to 0. */
   dropRadius?: number;
+  /** Spreads overlapping markers into a compact native 3-row grid (4 pt margin) at the current zoom. Defaults to true. */
+  clusterMarkers?: boolean;
   onDrag?: (event: MapDragEvent) => void;
   onRef?: (ref: MapSurfaceMethods) => void;
 };
@@ -85,10 +93,10 @@ export function MapSurface({
     () => ({ mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors }),
     [mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors],
   );
-  const nativeMarkers = useMemo(() => (markers ? validateMarkers(resolveMarkerImages(markers)) : EMPTY_MARKERS), [markers]);
-  const nativeRoutes = useMemo(() => (routes ? validateRoutes(resolveRoutePreviews(routes)) : EMPTY_ROUTES), [routes]);
+  const nativeMarkers = useMemo(() => (markers ? prepareMarkers(markers) : EMPTY_MARKERS), [markers]);
+  const nativeRoutes = useMemo(() => (routes ? prepareRoutes(routes) : EMPTY_ROUTES), [routes]);
   const nativePinDragPreview = useMemo(
-    () => pinDragPreview && validatePreview(resolvePreview(pinDragPreview)),
+    () => pinDragPreview && preparePreview(pinDragPreview),
     [pinDragPreview],
   );
   const nativeInitialCamera = useMemo(() => initialCamera && validateCamera(initialCamera), [initialCamera]);
@@ -120,36 +128,21 @@ export function MapSurface({
   );
 }
 
-/** Resolves `require()` assets to `{ uri, scale }`; native code never sees asset numbers. */
-function resolveMarkerImages(markers: MapMarker[]): NativeMapMarker[] {
-  if (!markers.some((marker) => typeof marker.image === 'number')) return markers as NativeMapMarker[];
-  return markers.map((marker) => ({ ...marker, image: resolveImage(marker.image) }));
-}
+const HEX_COLOR = /^#[\da-f]{6}([\da-f]{2})?$/i;
 
-function resolveRoutePreviews(routes: MapRoute[]): NativeMapRoute[] {
-  if (!routes.some((route) => typeof route.drag?.preview?.image === 'number')) return routes as NativeMapRoute[];
-  return routes.map((route) => {
-    const preview = route.drag?.preview;
-    if (!route.drag || !preview) return route as NativeMapRoute;
-    return { ...route, drag: { ...route.drag, preview: resolvePreview(preview) } };
-  });
-}
-
-function resolvePreview(preview: DragPreview): NativeDragPreview {
-  return typeof preview.image === 'number' ? { ...preview, image: resolveImage(preview.image) } : preview as NativeDragPreview;
-}
-
-function resolveImage(image: ImageSource | undefined): MarkerImage | undefined {
-  if (typeof image !== 'number') return image;
-  const source = Image.resolveAssetSource(image);
-  if (!source?.uri) throw new Error('Unresolvable marker image asset');
-  return { uri: source.uri, scale: source.scale };
-}
-
-function validateImage(image: MarkerImage | undefined) {
-  if (image && (!image.uri || (image.scale !== undefined && !positive(image.scale)))) {
+function prepareImage(image: ImageSource | undefined): MarkerImage | undefined {
+  let resolved: MarkerImage | undefined;
+  if (typeof image === 'number') {
+    const source = Image.resolveAssetSource(image);
+    if (!source?.uri) throw new Error('Unresolvable marker image asset');
+    resolved = { uri: source.uri, scale: source.scale };
+  } else {
+    resolved = image;
+  }
+  if (resolved && (!resolved.uri || (resolved.scale !== undefined && !positive(resolved.scale)))) {
     throw new Error('Invalid marker image source');
   }
+  return resolved;
 }
 
 function validateAnchor(anchor: MapPoint | undefined) {
@@ -158,7 +151,7 @@ function validateAnchor(anchor: MapPoint | undefined) {
 
 /** Shared by routes and drag previews. */
 function validateStroke({ strokeColor, strokeWidth, dashPattern }: Pick<NativeDragPreview, 'strokeColor' | 'strokeWidth' | 'dashPattern'>) {
-  if (strokeColor !== undefined && !/^#[\da-f]{6}([\da-f]{2})?$/i.test(strokeColor)) {
+  if (strokeColor !== undefined && !HEX_COLOR.test(strokeColor)) {
     throw new Error('strokeColor must be #RRGGBB or #RRGGBBAA');
   }
   if (strokeWidth !== undefined && (!positive(strokeWidth) || strokeWidth > 3.4028234663852886e38)) {
@@ -169,61 +162,101 @@ function validateStroke({ strokeColor, strokeWidth, dashPattern }: Pick<NativeDr
   }
 }
 
-function validatePreview(preview: NativeDragPreview) {
+function preparePreview(preview: DragPreview): NativeDragPreview {
   if (preview.style !== undefined && preview.style !== 'simple' && preview.style !== 'peel') {
     throw new Error('Drag preview style must be simple or peel');
   }
   validateStroke(preview);
-  if (preview.highlightColor !== undefined && !/^#[\da-f]{6}([\da-f]{2})?$/i.test(preview.highlightColor)) {
-    throw new Error('highlightColor must be #RRGGBB or #RRGGBBAA');
-  }
-  validateImage(preview.image);
+  const image = prepareImage(preview.image);
+  const hoverImage = prepareImage(preview.hoverImage);
   validateAnchor(preview.anchor);
   const offset = preview.offset;
   if (offset && !(Number.isFinite(offset.x) && Number.isFinite(offset.y))) {
     throw new Error('Drag preview offset must be finite');
   }
-  return preview;
-}
-
-function validateMarkers(markers: NativeMapMarker[]) {
-  validateIds(markers);
-  for (const { coordinate, image, anchor, zIndex } of markers) {
-    validateCoordinate(coordinate);
-    validateAnchor(anchor);
-    if (zIndex !== undefined && !Number.isFinite(zIndex)) throw new Error('Marker zIndex must be finite');
-    validateImage(image);
+  if (image === preview.image && hoverImage === preview.hoverImage) {
+    return preview as NativeDragPreview;
   }
-  return markers;
+  return { ...preview, image, hoverImage };
 }
 
-function validateRoutes(routes: NativeMapRoute[]) {
-  validateIds(routes);
-  for (const route of routes) {
-    if (route.coordinates.length < 2) throw new Error('A route needs at least two coordinates');
-    route.coordinates.forEach(validateCoordinate);
-    if (route.drag) {
-      const { anchors, anchorMarkerIds } = route.drag;
+/** Resolves `require()` marker assets and validates markers in a single pass. */
+function prepareMarkers(markers: MapMarker[]): NativeMapMarker[] {
+  const ids = new Set<string>();
+  let resolved: NativeMapMarker[] | undefined;
+  for (let i = 0; i < markers.length; i++) {
+    const marker = markers[i];
+    if (!marker.id || ids.has(marker.id)) {
+      throw new Error('Map feature IDs must be nonempty and unique within each collection');
+    }
+    ids.add(marker.id);
+    validateCoordinate(marker.coordinate);
+    validateAnchor(marker.anchor);
+    if (marker.zIndex !== undefined && !Number.isFinite(marker.zIndex)) {
+      throw new Error('Marker zIndex must be finite');
+    }
+    const image = prepareImage(marker.image);
+    const hoverImage = prepareImage(marker.hoverImage);
+    if (image !== marker.image || hoverImage !== marker.hoverImage) {
+      if (!resolved) resolved = (markers as NativeMapMarker[]).slice(0, i);
+      resolved.push({ ...marker, image, hoverImage });
+    } else if (resolved) {
+      resolved.push(marker as NativeMapMarker);
+    }
+  }
+  return resolved ?? (markers as NativeMapMarker[]);
+}
+
+/** Resolves `require()` route preview assets and validates routes in a single pass. */
+function prepareRoutes(routes: MapRoute[]): NativeMapRoute[] {
+  const ids = new Set<string>();
+  let resolved: NativeMapRoute[] | undefined;
+  for (let i = 0; i < routes.length; i++) {
+    const route = routes[i];
+    if (!route.id || ids.has(route.id)) {
+      throw new Error('Map feature IDs must be nonempty and unique within each collection');
+    }
+    ids.add(route.id);
+    const coordinates = route.coordinates;
+    if (coordinates.length < 2) throw new Error('A route needs at least two coordinates');
+    for (let j = 0; j < coordinates.length; j++) validateCoordinate(coordinates[j]);
+
+    let nextRoute = route as NativeMapRoute;
+    const drag = route.drag;
+    if (drag) {
+      const { anchors, anchorMarkerIds, preview } = drag;
       if (anchors !== undefined && anchorMarkerIds === undefined && anchors.length > 0) {
-        anchors.forEach(validateCoordinate);
-      } else if (anchors === undefined && anchorMarkerIds === undefined &&
-                 route.drag.preview?.style === 'peel') {
+        for (let j = 0; j < anchors.length; j++) validateCoordinate(anchors[j]);
+      } else if (anchors === undefined && anchorMarkerIds === undefined && preview?.style === 'peel') {
         // Peel previews and their simple fallback use the route endpoints.
       } else if (anchorMarkerIds === undefined || anchors !== undefined || anchorMarkerIds.length === 0) {
         throw new Error('A draggable route needs either anchors or anchorMarkerIds');
-      } else if (anchorMarkerIds.some((id) => typeof id !== 'string' || id.length === 0) ||
-                 new Set(anchorMarkerIds).size !== anchorMarkerIds.length) {
-        throw new Error('Drag anchor marker IDs must be nonempty and unique');
+      } else {
+        const seen = new Set<string>();
+        for (let j = 0; j < anchorMarkerIds.length; j++) {
+          const anchorId = anchorMarkerIds[j];
+          if (typeof anchorId !== 'string' || anchorId.length === 0 || seen.has(anchorId)) {
+            throw new Error('Drag anchor marker IDs must be nonempty and unique');
+          }
+          seen.add(anchorId);
+        }
       }
-      if (route.drag.preview) validatePreview(route.drag.preview);
+      if (preview) {
+        const nativePreview = preparePreview(preview);
+        if (nativePreview !== preview) {
+          nextRoute = { ...route, drag: { ...drag, preview: nativePreview } } as NativeMapRoute;
+          if (!resolved) resolved = (routes as NativeMapRoute[]).slice(0, i);
+        }
+      }
     }
     validateStroke(route);
     if (route.zIndex !== undefined && !Number.isFinite(route.zIndex)) throw new Error('Route zIndex must be finite');
     if (route.hitSlop !== undefined && (!Number.isFinite(route.hitSlop) || route.hitSlop < 0)) {
       throw new Error('Route hitSlop must be finite and nonnegative');
     }
+    if (resolved) resolved.push(nextRoute);
   }
-  return routes;
+  return resolved ?? (routes as NativeMapRoute[]);
 }
 
 function validateCamera(camera: MapCamera) {
@@ -234,7 +267,7 @@ function validateCamera(camera: MapCamera) {
 
 function validateInitialFit(fit: InitialFit) {
   if (fit.coordinates.length === 0) throw new Error('initialFit needs a coordinate');
-  fit.coordinates.forEach(validateCoordinate);
+  for (let i = 0; i < fit.coordinates.length; i++) validateCoordinate(fit.coordinates[i]);
   if (fit.padding) validatePadding(fit.padding);
   if (fit.maxZoom !== undefined && !Number.isFinite(fit.maxZoom)) throw new Error('maxZoom must be finite');
   return fit;
@@ -243,14 +276,6 @@ function validateInitialFit(fit: InitialFit) {
 function validatePadding({ top, right, bottom, left }: EdgePadding) {
   if (![top, right, bottom, left].every((value) => Number.isFinite(value) && value >= 0)) {
     throw new Error('Padding must be finite and nonnegative');
-  }
-}
-
-function validateIds(items: { id: string }[]) {
-  const ids = new Set<string>();
-  for (const { id } of items) {
-    if (!id || ids.has(id)) throw new Error('Map feature IDs must be nonempty and unique within each collection');
-    ids.add(id);
   }
 }
 

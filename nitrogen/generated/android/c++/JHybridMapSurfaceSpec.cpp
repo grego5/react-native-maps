@@ -350,6 +350,15 @@ namespace margelo::nitro::mapssession {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* dropRadius */)>("setDropRadius");
     method(_javaPart, dropRadius.has_value() ? jni::JDouble::valueOf(dropRadius.value()) : nullptr);
   }
+  std::optional<bool> JHybridMapSurfaceSpec::getClusterMarkers() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JBoolean>()>("getClusterMarkers");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(static_cast<bool>(__result->value())) : std::nullopt;
+  }
+  void JHybridMapSurfaceSpec::setClusterMarkers(std::optional<bool> clusterMarkers) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JBoolean> /* clusterMarkers */)>("setClusterMarkers");
+    method(_javaPart, clusterMarkers.has_value() ? jni::JBoolean::valueOf(clusterMarkers.value()) : nullptr);
+  }
   std::optional<std::function<void(const MapDragEvent& /* event */)>> JHybridMapSurfaceSpec::getOnDrag() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_MapDragEvent::javaobject>()>("getOnDrag_cxx");
     auto __result = method(_javaPart);

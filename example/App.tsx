@@ -109,14 +109,14 @@ const describeCamera = ({ center, zoom }: MapCamera) =>
 const routePreview: DragPreview = {
   strokeColor: '#FF3B30',
   strokeWidth: 4,
-  highlightColor: '#FF9500',
   image: pin,
+  hoverImage: pin,
   offset: { x: 8, y: -44 },
 };
 const pinDragPreview: DragPreview = {
   strokeColor: '#5856D6',
-  highlightColor: '#5856D6',
   image: imageURI ? { uri: imageURI, scale: 2 } : undefined,
+  hoverImage: pin,
   anchor: { x: 0.5, y: 0.5 },
 };
 const routes: MapRoute[] = [
@@ -208,6 +208,7 @@ function MapDemo() {
   const [indoors, setIndoors] = useState(true);
   // Markers and routes
   const [markers, setMarkers] = useState(routeMarkers);
+  const [clusterMarkers, setClusterMarkers] = useState(true);
   const [dashed, setDashed] = useState(true);
   const [hoverTarget, setHoverTarget] = useState<{ targetId?: string; markerIds: string[] } | null>(null);
   const [dropChoices, setDropChoices] = useState<{ candidateIds: string[]; selectedId: string } | null>(null);
@@ -243,11 +244,11 @@ function MapDemo() {
     const elapsed = Math.round(performance.now() - startedMount.current);
     setTiming((previous) => `${previous} · Rendered in ${elapsed} ms`);
   }, []);
+  const nextStackId = useRef(1);
   const onTap = useCallback(({ markerId, routeIds, coordinate, point }: MapTap) => {
     lastTapPoint.current = point;
-    setTapEvent(
-      `${markerId ? `marker ${markerId}` : toPoint(coordinate)} routes [${routeIds.join(', ')}]`,
-    );
+    const subject = markerId ? `marker ${markerId}` : toPoint(coordinate);
+    setTapEvent(`${subject} routes [${routeIds.join(', ')}]`);
   }, []);
   const onPoiTap = useCallback(({ name, placeId }: MapPoiTap) => {
     setPoiEvent(`${name} (${placeId ?? 'no placeId'})`);
@@ -301,7 +302,8 @@ function MapDemo() {
             onPoiTap={onPoiTap}
             pinDragEnabled
             pinDragPreview={pinDragPreview}
-            dropRadius={48}
+            dropRadius={0}
+            clusterMarkers={clusterMarkers}
             onDrag={onDrag}
             mapStyle={poisHidden ? hidePoiStyle : undefined}
             mapType={mapType}
@@ -491,9 +493,31 @@ function MapDemo() {
               <>
                 <Row>
                   <Button
+                    title={clusterMarkers ? 'Spread overlap: On' : 'Spread overlap: Off'}
+                    selected={clusterMarkers}
+                    onPress={() => setClusterMarkers(!clusterMarkers)}
+                  />
+                  <Button
                     title="Show stack"
                     onPress={() => setMarkers([...routeMarkers, ...stackMarkers])}
                   />
+                  <Button
+                    title="Add stack pin"
+                    onPress={() => {
+                      const n = nextStackId.current++;
+                      setMarkers((current) => [
+                        ...current,
+                        {
+                          id: `stack-${n}`,
+                          coordinate: { latitude: 39.2, longitude: -120.6 },
+                          title: `Stack #${n}`,
+                          dropTarget: true,
+                        },
+                      ]);
+                    }}
+                  />
+                </Row>
+                <Row>
                   <Button
                     title="Move all"
                     onPress={() =>

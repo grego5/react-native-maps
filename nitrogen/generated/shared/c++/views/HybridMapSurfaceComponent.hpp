@@ -68,6 +68,7 @@ namespace margelo::nitro::mapssession::views {
     nitro::ReactProp<std::optional<bool>> pinDragEnabled;
     nitro::ReactProp<std::optional<DragPreview>> pinDragPreview;
     nitro::ReactProp<std::optional<double>> dropRadius;
+    nitro::ReactProp<std::optional<bool>> clusterMarkers;
     nitro::ReactProp<std::optional<std::function<void(const MapDragEvent& /* event */)>>> onDrag;
     nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridMapSurfaceSpec>& /* ref */)>>> hybridRef;
 
@@ -87,6 +88,7 @@ namespace margelo::nitro::mapssession::views {
              pinDragEnabled.hasSameValue(other.pinDragEnabled) &&
              pinDragPreview.hasSameValue(other.pinDragPreview) &&
              dropRadius.hasSameValue(other.dropRadius) &&
+             clusterMarkers.hasSameValue(other.clusterMarkers) &&
              onDrag.hasSameValue(other.onDrag) &&
              hybridRef.hasSameValue(other.hybridRef);
     }
@@ -107,6 +109,7 @@ namespace margelo::nitro::mapssession::views {
              pinDragEnabled.isProvided() ||
              pinDragPreview.isProvided() ||
              dropRadius.isProvided() ||
+             clusterMarkers.isProvided() ||
              onDrag.isProvided() ||
              hybridRef.isProvided();
     }

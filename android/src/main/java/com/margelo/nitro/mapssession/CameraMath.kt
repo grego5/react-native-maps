@@ -79,6 +79,15 @@ internal object CameraMath {
     )
   }
 
+  /** Screen-space offset in display points from `origin` to `target` at `zoom`; y grows downward. */
+  fun pointOffset(origin: Coordinate, target: Coordinate, zoom: Double): MapPoint {
+    val worldPoints = TILE * 2.0.pow(zoom)
+    val dLon = (target.longitude - origin.longitude + 540.0).mod(360.0) - 180.0
+    val dx = dLon * worldPoints / 360.0
+    val dy = (mercatorY(origin.latitude) - mercatorY(target.latitude)) * worldPoints / (2 * PI)
+    return MapPoint(dx, dy)
+  }
+
   /**
    * How to bring screen `points` inside `padding` of a `width` by `height` view: not at all, by
    * the smallest pan, or by a fit when they do not fit at the current zoom.

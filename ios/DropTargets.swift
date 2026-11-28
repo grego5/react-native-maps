@@ -18,6 +18,10 @@ enum DropTargets {
     let anchorY: Double
     let zIndex: Double
     let index: Int
+    let left: Double
+    let top: Double
+    let right: Double
+    let bottom: Double
 
     init(
       id: String,
@@ -39,6 +43,14 @@ enum DropTargets {
       self.anchorY = anchorY
       self.zIndex = zIndex
       self.index = index
+      let w = (width.isFinite && width > 0) ? width : 0
+      let h = (height.isFinite && height > 0) ? height : 0
+      let l = x - anchorX * w
+      let t = y - anchorY * h
+      self.left = l
+      self.top = t
+      self.right = l + w
+      self.bottom = t + h
     }
   }
 
@@ -47,41 +59,60 @@ enum DropTargets {
     let markerIds: [String]
   }
 
+  static let emptyMatch = Match(target: nil, markerIds: [])
+
   /// Finds every candidate whose icon bounds, grown by `max(0, radius)` in all directions,
   /// contains `(px, py)`.
   ///
   /// Ordering: highest `zIndex` first, then nearest to `(px, py)` by coordinate distance,
   /// then input `index`.
-  static func find(candidates: [Candidate], px: Double, py: Double, radius: Double) -> Match {
-    guard !candidates.isEmpty else { return Match(target: nil, markerIds: []) }
+  static func find(
+    candidates: [Candidate],
+    px: Double,
+    py: Double,
+    radius: Double
+  ) -> Match {
+    guard !candidates.isEmpty, px.isFinite, py.isFinite else { return emptyMatch }
     let pad = (radius.isFinite && radius > 0) ? radius : 0
-    var hits: [(candidate: Candidate, distance: Double)] = []
-    hits.reserveCapacity(candidates.count)
-    for candidate in candidates {
-      let width = (candidate.width.isFinite && candidate.width > 0) ? candidate.width : 0
-      let height = (candidate.height.isFinite && candidate.height > 0) ? candidate.height : 0
-      let left = candidate.x - candidate.anchorX * width
-      let top = candidate.y - candidate.anchorY * height
-      let right = left + width
-      let bottom = top + height
+    let padSq = pad * pad
 
-      let dx = max(left - px, max(0, px - right))
-      let dy = max(top - py, max(0, py - bottom))
-      if hypot(dx, dy) <= pad {
-        let distance = hypot(candidate.x - px, candidate.y - py)
-        hits.append((candidate, distance))
+    var first: (candidate: Candidate, distanceSq: Double)?
+    var hits: [(candidate: Candidate, distanceSq: Double)]?
+
+    for candidate in candidates {
+      let dx = max(candidate.left - px, max(0, px - candidate.right))
+      guard dx <= pad else { continue }
+      let dy = max(candidate.top - py, max(0, py - candidate.bottom))
+      guard dy <= pad else { continue }
+      if dx * dx + dy * dy <= padSq {
+        let cx = candidate.x - px
+        let cy = candidate.y - py
+        let distanceSq = cx * cx + cy * cy
+        if let existing = first {
+          if hits == nil { hits = [existing] }
+          hits?.append((candidate, distanceSq))
+        } else {
+          first = (candidate, distanceSq)
+        }
       }
     }
-    guard !hits.isEmpty else { return Match(target: nil, markerIds: []) }
-    hits.sort { lhs, rhs in
-      if lhs.candidate.zIndex != rhs.candidate.zIndex {
-        return lhs.candidate.zIndex > rhs.candidate.zIndex
-      }
-      if lhs.distance != rhs.distance {
-        return lhs.distance < rhs.distance
-      }
-      return lhs.candidate.index < rhs.candidate.index
+
+    guard let single = first else { return emptyMatch }
+    guard var multi = hits else {
+      return Match(target: single.candidate, markerIds: [single.candidate.id])
     }
-    return Match(target: hits[0].candidate, markerIds: hits.map { $0.candidate.id })
+    multi.sort { lhs, rhs in
+      isBetter(lhs.candidate, lhs.distanceSq, than: rhs.candidate, rhs.distanceSq)
+    }
+    return Match(target: multi[0].candidate, markerIds: multi.map(\.candidate.id))
+  }
+
+  private static func isBetter(
+    _ a: Candidate, _ aDistSq: Double,
+    than b: Candidate, _ bDistSq: Double
+  ) -> Bool {
+    if a.zIndex != b.zIndex { return a.zIndex > b.zIndex }
+    if aDistSq != bDistSq { return aDistSq < bDistSq }
+    return a.index < b.index
   }
 }

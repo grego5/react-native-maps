@@ -18,6 +18,7 @@
     "pinDragEnabled": true,
     "pinDragPreview": true,
     "dropRadius": true,
+    "clusterMarkers": true,
     "onDrag": true,
     "hybridRef": true
   }

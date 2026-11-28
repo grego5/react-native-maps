@@ -1,3 +1,4 @@
+import CoreLocation
 import NitroModules
 import UIKit
 
@@ -17,6 +18,42 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     }
   }
 
+  private final class DisplayFrameRelay: NSObject {
+    weak var owner: HybridMapSurface?
+
+    init(_ owner: HybridMapSurface) {
+      self.owner = owner
+    }
+
+    @objc func tickRefresh(_ link: CADisplayLink) {
+      owner?.handleScheduledMarkerRefresh(link)
+    }
+
+    @objc func tickLayout(_ link: CADisplayLink) {
+      owner?.stepMarkerLayoutAnimation(link)
+    }
+  }
+
+  private final class LayoutState {
+    var baseCoordinate: Coordinate
+    var dropTarget: Bool
+    var currentDx: Double = 0
+    var currentDy: Double = 0
+    var startDx: Double = 0
+    var startDy: Double = 0
+    var targetDx: Double = 0
+    var targetDy: Double = 0
+    var animStartTime: CFTimeInterval = 0
+    var animating = false
+
+    init(baseCoordinate: Coordinate, dropTarget: Bool) {
+      self.baseCoordinate = baseCoordinate
+      self.dropTarget = dropTarget
+    }
+  }
+
+  private static let layoutAnimDuration: CFTimeInterval = 0.18
+
   private let host = Host()
   private var presenter: (any MapPresenter)?
   private var drag: MapDragGesture?
@@ -24,6 +61,11 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   private var optionsDirty = true
   private var markersDirty = true
   private var routesDirty = true
+  private var layoutDirty = false
+  private var pendingMarkerRefresh: CADisplayLink?
+  private var layoutAnimLink: CADisplayLink?
+  private var layoutStates: [String: LayoutState] = [:]
+  private var lastLayoutZoom: Double = .nan
   private var hasFeatures = false
   /// The initial camera read at presenter creation, until the first nonempty layout applies it.
   private var pendingInitialCamera: InitialCameraRequest?
@@ -53,6 +95,11 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   var pinDragEnabled: Bool?
   var pinDragPreview: DragPreview?
   var dropRadius: Double?
+  var clusterMarkers: Bool? {
+    didSet {
+      if clusterMarkers != oldValue { layoutDirty = true }
+    }
+  }
   var onDrag: ((MapDragEvent) -> Void)? {
     didSet { drag?.onDrag = onDrag }
   }
@@ -62,8 +109,11 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     super.init()
     host.windowChanged = { [weak self] in self?.updatePresentation() }
     host.layoutChanged = { [weak self] in
-      self?.applyInitialCamera()
-      self?.signalReady()
+      guard let self else { return }
+      if self.applyInitialCamera() {
+        self.refreshLayoutGeometry(animate: false)
+      }
+      self.signalReady()
     }
   }
 
@@ -85,7 +135,20 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
         drag.onDrag = onDrag
         drag.onCamera = { [weak self, weak presenter] phase in
           guard let self, let presenter, self.presenter === presenter, self.host.window != nil else { return }
+          if phase == .idle { self.refreshLayoutGeometry(animate: true) }
           self.onCameraMove?(MapCameraEvent(phase: phase, camera: presenter.camera))
+        }
+        presenter.onCameraFrame = { [weak self, weak presenter] in
+          guard let self, let presenter, self.presenter === presenter, self.host.window != nil, !self.dropped else { return }
+          self.handleCameraFrame(presenter)
+        }
+        drag.onViewportChanged = { [weak self, weak presenter] in
+          guard let self, let presenter, self.presenter === presenter, self.host.window != nil, !self.dropped else { return }
+          self.refreshLayoutGeometry(animate: false, viewportChanged: true)
+        }
+        presenter.onMarkerImageLoaded = { [weak self, weak presenter] in
+          guard let self, let presenter, self.presenter === presenter, self.host.window != nil, !self.dropped else { return }
+          self.scheduleMarkerRefresh()
         }
         if let initialFit {
           pendingInitialCamera = .fit(initialFit)
@@ -117,29 +180,277 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
       }
     }
 
+    let nextDropRadius = dropRadius ?? 0
+    let radiusChanged = drag.map { $0.dropRadius != nextDropRadius } ?? false
     drag?.pinEnabled = pinDragEnabled == true
     drag?.pinPreview = pinDragPreview
-    drag?.dropRadius = dropRadius ?? 0
+    drag?.dropRadius = nextDropRadius
     presenter?.setPOITapsEnabled(onPoiTap != nil)
-    applyInitialCamera()
+    let didInitialCamera = applyInitialCamera()
     if let presenter {
       if optionsDirty {
         optionsDirty = false
         presenter.apply(options)
       }
-      if markersDirty {
+      let initialMount = layoutStates.isEmpty
+      let hadMarkersChange = markersDirty
+      let hadRoutesChange = routesDirty
+      let hadLayoutChange = layoutDirty
+      if hadMarkersChange {
         markersDirty = false
         presenter.applyMarkers(markers)
-        drag?.updateMarkers(markers)
+        syncLayoutStates()
       }
-      if routesDirty {
+      if hadRoutesChange {
         routesDirty = false
-        drag?.updateRoutes(routes)
         presenter.applyRoutes(routes)
+      }
+      if hadMarkersChange || hadLayoutChange || didInitialCamera {
+        cancelScheduledMarkerRefresh()
+        updateMarkerLayout(presenter: presenter, animate: !initialMount && !didInitialCamera, notifyDrag: false)
+      }
+      if hadMarkersChange || hadRoutesChange {
+        drag?.commitFeatures(
+          markers: hadMarkersChange ? markers : nil,
+          routes: hadRoutesChange ? routes : nil,
+          geometryChanged: hadLayoutChange || didInitialCamera,
+          radiusChanged: radiusChanged
+        )
+      } else if hadLayoutChange || didInitialCamera {
+        drag?.geometryChanged(viewportChanged: false)
+      } else if radiusChanged {
+        drag?.dropRadiusChanged()
       }
       hasFeatures = true
     }
     signalReady()
+  }
+
+  private func syncLayoutStates() {
+    if markers.isEmpty {
+      layoutStates.removeAll()
+      stopLayoutAnimation()
+      return
+    }
+    var seen = Set<String>(minimumCapacity: markers.count)
+    for marker in markers {
+      seen.insert(marker.id)
+      if let state = layoutStates[marker.id] {
+        state.baseCoordinate = marker.coordinate
+        state.dropTarget = marker.dropTarget == true
+      } else {
+        layoutStates[marker.id] = LayoutState(baseCoordinate: marker.coordinate, dropTarget: marker.dropTarget == true)
+      }
+    }
+    if layoutStates.count > seen.count {
+      for id in layoutStates.keys where !seen.contains(id) {
+        layoutStates.removeValue(forKey: id)
+      }
+    }
+  }
+
+  private func scheduleMarkerRefresh() {
+    guard pendingMarkerRefresh == nil else { return }
+    let link = CADisplayLink(target: DisplayFrameRelay(self), selector: #selector(DisplayFrameRelay.tickRefresh(_:)))
+    pendingMarkerRefresh = link
+    link.add(to: .main, forMode: .common)
+  }
+
+  private func cancelScheduledMarkerRefresh() {
+    pendingMarkerRefresh?.invalidate()
+    pendingMarkerRefresh = nil
+  }
+
+  private func handleScheduledMarkerRefresh(_ link: CADisplayLink) {
+    guard pendingMarkerRefresh === link else {
+      link.invalidate()
+      return
+    }
+    cancelScheduledMarkerRefresh()
+    guard !dropped, host.window != nil else { return }
+    refreshLayoutGeometry(animate: true)
+  }
+
+  private func startLayoutAnimation() {
+    guard layoutAnimLink == nil else { return }
+    let link = CADisplayLink(target: DisplayFrameRelay(self), selector: #selector(DisplayFrameRelay.tickLayout(_:)))
+    layoutAnimLink = link
+    link.add(to: .main, forMode: .common)
+  }
+
+  private func stopLayoutAnimation() {
+    layoutAnimLink?.invalidate()
+    layoutAnimLink = nil
+  }
+
+  private func handleCameraFrame(_ presenter: any MapPresenter) {
+    guard presenter.flatNorthUp, !presenter.view.bounds.isEmpty, markers.count > 1 else { return }
+    guard clusterMarkers != false || layoutAnimLink != nil else { return }
+    let zoom = presenter.camera.zoom
+    if !lastLayoutZoom.isNaN && abs(zoom - lastLayoutZoom) <= 0.005 { return }
+    updateMarkerLayout(presenter: presenter, animate: true, notifyDrag: false)
+  }
+
+  private func stepMarkerLayoutAnimation(_ link: CADisplayLink) {
+    guard layoutAnimLink === link else {
+      link.invalidate()
+      return
+    }
+    guard !dropped, host.window != nil, let presenter, !presenter.view.bounds.isEmpty else {
+      stopLayoutAnimation()
+      return
+    }
+    let now = CACurrentMediaTime()
+    let flatNorthUp = presenter.flatNorthUp
+    let zoom = presenter.camera.zoom
+    var anyAnimating = false
+    var dropTargetMoved = false
+
+    for (id, state) in layoutStates where state.animating {
+      if state.dropTarget { dropTargetMoved = true }
+      let elapsed = max(0, now - state.animStartTime)
+      let t = min(1.0, elapsed / Self.layoutAnimDuration)
+      let inv = 1.0 - t
+      let eased = 1.0 - inv * inv * inv
+      if t >= 1.0 {
+        state.animating = false
+        state.currentDx = state.targetDx
+        state.currentDy = state.targetDy
+      } else {
+        state.currentDx = state.startDx + (state.targetDx - state.startDx) * eased
+        state.currentDy = state.startDy + (state.targetDy - state.startDy) * eased
+        anyAnimating = true
+      }
+      applyDisplayedPosition(id: id, state: state, presenter: presenter, flatNorthUp: flatNorthUp, zoom: zoom)
+    }
+
+    if !anyAnimating { stopLayoutAnimation() }
+    if dropTargetMoved, drag?.isActive == true {
+      drag?.geometryChanged(viewportChanged: false)
+    }
+  }
+
+  private func refreshLayoutGeometry(animate: Bool = false, viewportChanged: Bool = false) {
+    cancelScheduledMarkerRefresh()
+    guard let presenter, let drag else { return }
+    if presenter.view.bounds.isEmpty {
+      drag.geometryChanged(viewportChanged: viewportChanged)
+      return
+    }
+    updateMarkerLayout(presenter: presenter, animate: animate, notifyDrag: true, viewportChanged: viewportChanged)
+  }
+
+  private func updateMarkerLayout(
+    presenter: any MapPresenter,
+    animate: Bool,
+    notifyDrag: Bool,
+    viewportChanged: Bool = false
+  ) {
+    guard !presenter.view.bounds.isEmpty else { return }
+    layoutDirty = false
+    let flatNorthUp = presenter.flatNorthUp
+    let camera = presenter.camera
+    let zoom = camera.zoom
+    let center = camera.center
+    lastLayoutZoom = zoom
+    let enabled = clusterMarkers != false
+
+    let offsets: [String: MarkerLayout.Offset]
+    if !enabled || markers.count <= 1 {
+      offsets = [:]
+    } else {
+      var items: [MarkerLayout.Item] = []
+      items.reserveCapacity(markers.count)
+      for (index, marker) in markers.enumerated() {
+        let px: Double
+        let py: Double
+        if flatNorthUp {
+          let offset = CameraMath.pointOffset(origin: center, target: marker.coordinate, zoom: zoom)
+          px = offset.x
+          py = offset.y
+        } else {
+          let projected = presenter.project(marker.coordinate.location)
+          px = Double(projected.x)
+          py = Double(projected.y)
+        }
+        let size = presenter.markerIconSize(for: marker.id)
+        let width = size.map { Double($0.width) } ?? DropTargets.defaultPinWidth
+        let height = size.map { Double($0.height) } ?? DropTargets.defaultPinHeight
+        let anchor = marker.anchorPoint
+        items.append(MarkerLayout.Item(
+          id: marker.id,
+          x: px,
+          y: py,
+          width: width,
+          height: height,
+          anchorX: Double(anchor.x),
+          anchorY: Double(anchor.y),
+          zIndex: marker.zIndex ?? 0,
+          index: index
+        ))
+      }
+      offsets = MarkerLayout.layout(items, margin: MarkerLayout.defaultMargin)
+    }
+
+    let now = CACurrentMediaTime()
+    var anyAnimating = false
+    for (id, state) in layoutStates {
+      let next = offsets[id] ?? MarkerLayout.zero
+      let snappingZero = next == MarkerLayout.zero && (state.targetDx != 0 || state.targetDy != 0)
+      let targetChanged = snappingZero || abs(next.dx - state.targetDx) > 0.25 || abs(next.dy - state.targetDy) > 0.25
+      if targetChanged {
+        if animate {
+          state.startDx = state.currentDx
+          state.startDy = state.currentDy
+          state.targetDx = next.dx
+          state.targetDy = next.dy
+          state.animStartTime = now
+          state.animating = true
+        } else {
+          state.currentDx = next.dx
+          state.currentDy = next.dy
+          state.targetDx = next.dx
+          state.targetDy = next.dy
+          state.animating = false
+        }
+      } else if !animate && state.animating {
+        state.currentDx = next.dx
+        state.currentDy = next.dy
+        state.targetDx = next.dx
+        state.targetDy = next.dy
+        state.animating = false
+      }
+      if state.animating { anyAnimating = true }
+      applyDisplayedPosition(id: id, state: state, presenter: presenter, flatNorthUp: flatNorthUp, zoom: zoom)
+    }
+
+    if anyAnimating { startLayoutAnimation() } else { stopLayoutAnimation() }
+
+    if notifyDrag {
+      drag?.geometryChanged(viewportChanged: viewportChanged)
+    }
+  }
+
+  private func applyDisplayedPosition(
+    id: String,
+    state: LayoutState,
+    presenter: any MapPresenter,
+    flatNorthUp: Bool,
+    zoom: Double
+  ) {
+    let nextCoordinate: CLLocationCoordinate2D
+    if state.currentDx == 0 && state.currentDy == 0 {
+      nextCoordinate = state.baseCoordinate.location
+    } else if flatNorthUp {
+      nextCoordinate = CameraMath.offset(state.baseCoordinate, zoom: zoom, dx: state.currentDx, dy: state.currentDy).location
+    } else {
+      let baseScreen = presenter.project(state.baseCoordinate.location)
+      nextCoordinate = presenter.unproject(CGPoint(
+        x: baseScreen.x + CGFloat(state.currentDx),
+        y: baseScreen.y + CGFloat(state.currentDy)
+      ))
+    }
+    presenter.setMarkerDisplayedCoordinate(id, coordinate: nextCoordinate)
   }
 
   private func makePresenter() -> (any MapPresenter)? {
@@ -157,8 +468,9 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   }
 
   /// Applies `initialFit` or `initialCamera` once the provider view has a size; `signalReady` waits for it.
-  private func applyInitialCamera() {
-    guard let request = pendingInitialCamera, let presenter, !presenter.view.bounds.isEmpty else { return }
+  @discardableResult
+  private func applyInitialCamera() -> Bool {
+    guard let request = pendingInitialCamera, let presenter, !presenter.view.bounds.isEmpty else { return false }
     pendingInitialCamera = nil
     switch request {
     case .camera(let camera):
@@ -171,6 +483,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
         NSLog("MapSurface initialFit ignored: %@", error.localizedDescription)
       }
     }
+    return true
   }
 
   private func fitCamera(
@@ -197,11 +510,18 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   }
 
   private func releasePresenter() {
+    cancelScheduledMarkerRefresh()
+    stopLayoutAnimation()
+    layoutStates.removeAll()
+    lastLayoutZoom = .nan
+    presenter?.onMarkerImageLoaded = nil
+    presenter?.onCameraFrame = nil
     drag?.close()
     drag = nil
     optionsDirty = true
     markersDirty = true
     routesDirty = true
+    layoutDirty = false
     hasFeatures = false
     pendingInitialCamera = nil
     let snapshots = pendingSnapshots.values

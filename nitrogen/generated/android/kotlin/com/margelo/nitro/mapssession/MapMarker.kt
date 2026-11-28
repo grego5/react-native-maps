@@ -35,6 +35,9 @@ data class MapMarker(
   val image: MarkerImage?,
   @DoNotStrip
   @Keep
+  val hoverImage: MarkerImage?,
+  @DoNotStrip
+  @Keep
   val anchor: MapPoint?,
   @DoNotStrip
   @Keep
@@ -53,6 +56,7 @@ data class MapMarker(
       && Objects.deepEquals(this.title, other.title)
       && Objects.deepEquals(this.description, other.description)
       && Objects.deepEquals(this.image, other.image)
+      && Objects.deepEquals(this.hoverImage, other.hoverImage)
       && Objects.deepEquals(this.anchor, other.anchor)
       && Objects.deepEquals(this.zIndex, other.zIndex)
       && Objects.deepEquals(this.dropTarget, other.dropTarget)
@@ -65,6 +69,7 @@ data class MapMarker(
       title,
       description,
       image,
+      hoverImage,
       anchor,
       zIndex,
       dropTarget
@@ -79,8 +84,8 @@ data class MapMarker(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, anchor: MapPoint?, zIndex: Double?, dropTarget: Boolean?): MapMarker {
-      return MapMarker(id, coordinate, title, description, image, anchor, zIndex, dropTarget)
+    private fun fromCpp(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, hoverImage: MarkerImage?, anchor: MapPoint?, zIndex: Double?, dropTarget: Boolean?): MapMarker {
+      return MapMarker(id, coordinate, title, description, image, hoverImage, anchor, zIndex, dropTarget)
     }
   }
 }

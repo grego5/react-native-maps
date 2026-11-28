@@ -18,7 +18,7 @@ public extension MapMarker {
   /**
    * Create a new instance of `MapMarker`.
    */
-  init(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, anchor: MapPoint?, zIndex: Double?, dropTarget: Bool?) {
+  init(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, hoverImage: MarkerImage?, anchor: MapPoint?, zIndex: Double?, dropTarget: Bool?) {
     self.init(std.string(id), coordinate, { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = title {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -33,6 +33,12 @@ public extension MapMarker {
       }
     }(), { () -> bridge.std__optional_MarkerImage_ in
       if let __unwrappedValue = image {
+        return bridge.create_std__optional_MarkerImage_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_MarkerImage_ in
+      if let __unwrappedValue = hoverImage {
         return bridge.create_std__optional_MarkerImage_(__unwrappedValue)
       } else {
         return .init()
@@ -95,6 +101,11 @@ public extension MapMarker {
   @inline(__always)
   var image: MarkerImage? {
     return self.__image.value
+  }
+  
+  @inline(__always)
+  var hoverImage: MarkerImage? {
+    return self.__hoverImage.value
   }
   
   @inline(__always)

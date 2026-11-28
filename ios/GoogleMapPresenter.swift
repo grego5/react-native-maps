@@ -9,11 +9,21 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     let key: MarkerImages.Key
     init(_ key: MarkerImages.Key) { self.key = key }
   }
+  private final class MarkerState {
+    var baseCoordinate = kCLLocationCoordinate2DInvalid
+    var displayedCoordinate = kCLLocationCoordinate2DInvalid
+    var baseAnchor = CGPoint(x: 0.5, y: 1)
+    var hoverIconRequest: IconRequest?
+    var hoverBitmap: UIImage?
+  }
   private var markerIcons = [String: IconRequest]()
   private var markerBitmaps = [String: UIImage]()
+  private var markerStates = [String: MarkerState]()
+  private var hoveredMarkerId: String?
+  private var hoverFallbackImage: UIImage?
   private let defaultPinImage = GMSMarker.markerImage(with: nil)
   private var lines = [String: GMSPolyline]()
-  private var routeSpecs: [MapRoute] = []
+  private var routeSpecsById = [String: MapRoute]()
   private var dashedRoutes = Set<String>()
   private var rendered = false
   private var configured: MapOptions?
@@ -22,10 +32,11 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   private var applyingMarkers = false
 
   var onRendered: (() -> Void)?
-  var onSDKTap: ((CLLocationCoordinate2D, String?) -> Void)?
+  var onSDKTap: ((CLLocationCoordinate2D, CLLocationCoordinate2D, String?) -> Void)?
   var onPOITap: ((MapPoiTap) -> Void)?
-  var onMarkerImageLoaded: ((String) -> Void)?
+  var onMarkerImageLoaded: (() -> Void)?
   var onCamera: ((MapCameraPhase) -> Void)?
+  var onCameraFrame: (() -> Void)?
   var view: UIView { map }
 
   override init() {
@@ -36,48 +47,83 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   func applyMarkers(_ specs: [MapMarker]) {
     applyingMarkers = true
     defer { applyingMarkers = false }
-    let ids = Set(specs.map(\.id))
-    for id in markers.keys.filter({ !ids.contains($0) }) {
-      markerIcons.removeValue(forKey: id)
-      markerBitmaps.removeValue(forKey: id)
-      markers.removeValue(forKey: id)?.map = nil
+    if !markers.isEmpty {
+      let ids = Set(specs.lazy.map(\.id))
+      for id in markers.keys.filter({ !ids.contains($0) }) {
+        markerIcons.removeValue(forKey: id)
+        markerBitmaps.removeValue(forKey: id)
+        markerStates.removeValue(forKey: id)
+        if hoveredMarkerId == id {
+          hoveredMarkerId = nil
+          hoverFallbackImage = nil
+        }
+        markers.removeValue(forKey: id)?.map = nil
+      }
     }
     for (rank, spec) in orderedMarkers(specs).enumerated() {
-      let marker = markers[spec.id] ?? GMSMarker(position: spec.coordinate.location)
-      if marker.position.latitude != spec.coordinate.latitude ||
-          marker.position.longitude != spec.coordinate.longitude {
-        marker.position = spec.coordinate.location
+      let baseLocation = spec.coordinate.location
+      let isNew = markers[spec.id] == nil
+      let marker = markers[spec.id] ?? GMSMarker(position: baseLocation)
+      let state: MarkerState
+      if let existingState = markerStates[spec.id] {
+        state = existingState
+      } else {
+        let created = MarkerState()
+        created.baseCoordinate = baseLocation
+        created.displayedCoordinate = baseLocation
+        markerStates[spec.id] = created
+        state = created
+      }
+      let wasAtBase = state.displayedCoordinate.latitude == state.baseCoordinate.latitude &&
+        state.displayedCoordinate.longitude == state.baseCoordinate.longitude
+      if state.baseCoordinate.latitude != baseLocation.latitude ||
+          state.baseCoordinate.longitude != baseLocation.longitude {
+        state.baseCoordinate = baseLocation
+        if wasAtBase {
+          state.displayedCoordinate = baseLocation
+          marker.position = baseLocation
+        }
       }
       if marker.title != spec.title { marker.title = spec.title }
       if marker.snippet != spec.description { marker.snippet = spec.description }
       let anchor = spec.anchorPoint
-      if marker.groundAnchor != anchor { marker.groundAnchor = anchor }
+      if state.baseAnchor != anchor || marker.groundAnchor != anchor {
+        state.baseAnchor = anchor
+        marker.groundAnchor = anchor
+      }
       if marker.zIndex != Int32(rank) { marker.zIndex = Int32(rank) }
-      if markers[spec.id] == nil {
+      if isNew {
         marker.userData = spec.id
         marker.map = map
         markers[spec.id] = marker
       }
-      updateMarkerIcon(spec.id, marker: marker, source: spec.image)
+      updateMarkerIcon(spec.id, source: spec.image)
+      updateMarkerHoverIcon(spec.id, state: state, source: spec.hoverImage)
     }
   }
 
   func applyRoutes(_ specs: [MapRoute]) {
-    let routeIds = Set(specs.map(\.id))
-    let previous = Dictionary(uniqueKeysWithValues: routeSpecs.map { ($0.id, $0) })
-    for id in lines.keys.filter({ !routeIds.contains($0) }) {
-      lines.removeValue(forKey: id)?.map = nil
+    var nextSpecsById = [String: MapRoute](minimumCapacity: specs.count)
+    for spec in specs { nextSpecsById[spec.id] = spec }
+    let previous = routeSpecsById
+    if !lines.isEmpty {
+      for id in lines.keys.filter({ nextSpecsById[$0] == nil }) {
+        lines.removeValue(forKey: id)?.map = nil
+        dashedRoutes.remove(id)
+      }
     }
     for (index, spec) in orderedRoutes(specs).enumerated() {
       let line = lines[spec.id] ?? GMSPolyline()
-      if previous[spec.id].map({ sameRouteGeometry($0.coordinates, spec.coordinates) }) != true {
+      let old = previous[spec.id]
+      let sameGeometry = old.map { sameRouteGeometry($0.coordinates, spec.coordinates) } == true
+      if !sameGeometry {
         let path = GMSMutablePath()
         for coordinate in spec.coordinates { path.add(coordinate.location) }
         line.path = path
       }
       let rank = Int32(index)
       if line.zIndex != rank { line.zIndex = rank }
-      if previous[spec.id]?.strokeColor != spec.strokeColor || lines[spec.id] == nil {
+      if old?.strokeColor != spec.strokeColor || lines[spec.id] == nil {
         line.strokeColor = spec.lineColor
       }
       if line.strokeWidth != spec.lineWidth { line.strokeWidth = spec.lineWidth }
@@ -85,19 +131,17 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
         line.map = map
         lines[spec.id] = line
       }
-      let old = previous[spec.id]
       if spec.dashPattern != nil {
         dashedRoutes.insert(spec.id)
         if old?.dashPattern != spec.dashPattern || old?.strokeColor != spec.strokeColor || line.spans == nil ||
-            old.map({ sameRouteGeometry($0.coordinates, spec.coordinates) }) != true {
+            !sameGeometry {
           applyDashes(spec, to: line)
         }
       } else if dashedRoutes.remove(spec.id) != nil {
         line.spans = nil
       }
     }
-    dashedRoutes.formIntersection(routeIds)
-    routeSpecs = specs
+    routeSpecsById = nextSpecsById
   }
 
   var flatNorthUp: Bool { map.camera.bearing == 0 && map.camera.viewingAngle == 0 }
@@ -110,20 +154,42 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     lines[id]?.map = map
   }
 
-  func overlayMarkerImage(for id: String) -> UIImage? {
-    markerBitmaps[id] ?? defaultPinImage
-  }
-
   func markerIconSize(for id: String) -> CGSize? {
     (markerBitmaps[id] ?? defaultPinImage).size
   }
 
-  func hideMarker(_ id: String) {
-    markers[id]?.opacity = 0
+  func setMarkerDisplayedCoordinate(_ id: String, coordinate: CLLocationCoordinate2D) {
+    guard let marker = markers[id], let state = markerStates[id] else { return }
+    if state.displayedCoordinate.latitude == coordinate.latitude &&
+        state.displayedCoordinate.longitude == coordinate.longitude {
+      return
+    }
+    state.displayedCoordinate = coordinate
+    marker.position = coordinate
   }
 
-  func restoreMarker(_ id: String) {
-    markers[id]?.opacity = 1
+  func displayedCoordinate(for id: String) -> CLLocationCoordinate2D? {
+    markerStates[id]?.displayedCoordinate
+  }
+
+  func setHoverTarget(_ id: String?, fallbackImage: UIImage?) {
+    let previousId = hoveredMarkerId
+    let nextFallback = id != nil ? fallbackImage : nil
+    if previousId == id && hoverFallbackImage === nextFallback { return }
+    hoveredMarkerId = id
+    hoverFallbackImage = nextFallback
+    if let previousId, previousId != id {
+      applyMarkerIcon(previousId)
+    }
+    if let id {
+      applyMarkerIcon(id)
+    }
+  }
+
+  private func applyMarkerIcon(_ id: String) {
+    guard let marker = markers[id] else { return }
+    let hoverSwap = hoveredMarkerId == id ? (markerStates[id]?.hoverBitmap ?? hoverFallbackImage) : nil
+    marker.icon = hoverSwap ?? markerBitmaps[id]
   }
 
   /// GMSPolyline dashes are geographic lengths, so they are converted at the camera's current
@@ -137,11 +203,11 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     line.spans = GMSStyleSpans(path, styles, lengths, .rhumb)
   }
 
-  private func updateMarkerIcon(_ id: String, marker: GMSMarker, source: MarkerImage?) {
+  private func updateMarkerIcon(_ id: String, source: MarkerImage?) {
     let key = source.map(MarkerImages.Key.init)
     guard markerIcons[id]?.key != key else { return }
-    marker.icon = nil
     markerBitmaps.removeValue(forKey: id)
+    applyMarkerIcon(id)
     guard let key else {
       markerIcons.removeValue(forKey: id)
       return
@@ -151,8 +217,24 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     MarkerImages.shared.load(key) { [weak self] result in
       guard let self, self.markerIcons[id] === request, let image = try? result.get() else { return }
       self.markerBitmaps[id] = image
-      self.markers[id]?.icon = image
-      if !self.applyingMarkers { self.onMarkerImageLoaded?(id) }
+      self.applyMarkerIcon(id)
+      if !self.applyingMarkers { self.onMarkerImageLoaded?() }
+    }
+  }
+
+  private func updateMarkerHoverIcon(_ id: String, state: MarkerState, source: MarkerImage?) {
+    let key = source.map(MarkerImages.Key.init)
+    guard state.hoverIconRequest?.key != key else { return }
+    state.hoverIconRequest = nil
+    state.hoverBitmap = nil
+    if hoveredMarkerId == id { applyMarkerIcon(id) }
+    guard let key else { return }
+    let request = IconRequest(key)
+    state.hoverIconRequest = request
+    MarkerImages.shared.load(key) { [weak self, weak state] result in
+      guard let self, let state, state.hoverIconRequest === request, let image = try? result.get() else { return }
+      state.hoverBitmap = image
+      if self.hoveredMarkerId == id { self.applyMarkerIcon(id) }
     }
   }
 
@@ -162,8 +244,11 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     markers.removeAll()
     markerIcons.removeAll()
     markerBitmaps.removeAll()
+    markerStates.removeAll()
+    hoveredMarkerId = nil
+    hoverFallbackImage = nil
     lines.removeAll()
-    routeSpecs.removeAll()
+    routeSpecsById.removeAll()
     dashedRoutes.removeAll()
     map.selectedMarker = nil
   }
@@ -196,10 +281,14 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     onCamera?(.start)
   }
 
+  func mapView(_ mapView: GMSMapView, didChange position: GMSCameraPosition) {
+    onCameraFrame?()
+  }
+
   func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
     if !dashedRoutes.isEmpty {
-      for spec in routeSpecs where dashedRoutes.contains(spec.id) {
-        if let line = lines[spec.id] { applyDashes(spec, to: line) }
+      for id in dashedRoutes {
+        if let spec = routeSpecsById[id], let line = lines[id] { applyDashes(spec, to: line) }
       }
     }
     onCamera?(.idle)
@@ -214,7 +303,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   }
 
   func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {
-    onSDKTap?(coordinate, nil)
+    onSDKTap?(coordinate, coordinate, nil)
   }
 
   /// The SDK reports POI taps here instead of `didTapAt`, so they are never map taps.
@@ -226,7 +315,11 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
 
   /// Returning true stops the SDK's camera move, so the selection that opens the info window happens here.
   func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
-    onSDKTap?(marker.position, marker.userData as? String)
+    let id = marker.userData as? String
+    let state = id.flatMap { markerStates[$0] }
+    let coordinate = state?.baseCoordinate ?? marker.position
+    let pointCoordinate = state?.displayedCoordinate ?? marker.position
+    onSDKTap?(coordinate, pointCoordinate, id)
     map.selectedMarker = marker.title == nil ? nil : marker
     return true
   }
@@ -295,6 +388,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     onPOITap = nil
     onMarkerImageLoaded = nil
     onCamera = nil
+    onCameraFrame = nil
     map.delegate = nil
     clearFeatures()
   }

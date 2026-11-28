@@ -16,11 +16,13 @@ export interface MapMarker {
   /** The callout's second line, under `title`. */
   description?: string;
   image?: MarkerImage;
+  /** Registered image asset swapped onto this native marker while hovered during a drag. */
+  hoverImage?: MarkerImage;
   /** The image point placed on the coordinate, as fractions of the image size. Defaults to `{ x: 0.5, y: 1 }`. */
   anchor?: MapPoint;
   /** Markers draw from low to high; input order breaks ties. Defaults to 0. Markers always draw above routes. */
   zIndex?: number;
-  /** Whether dragging over this marker highlights it and includes it in `hover` and `end` events. Defaults to false. */
+  /** Whether dragging over this marker reports it in `onDrag` `hover` and `end` events. Defaults to false. */
   dropTarget?: boolean;
 }
 
@@ -38,12 +40,12 @@ export interface DragPreview {
   dashPattern?: number[];
   /** Replaces the default 6-point circle. */
   image?: MarkerImage;
+  /** Default registered image asset swapped onto a hovered drop-target marker when it does not set its own `hoverImage`. */
+  hoverImage?: MarkerImage;
   /** The image point placed on the lifted point, as fractions of the image size. Defaults to `{ x: 0.5, y: 1 }`. */
   anchor?: MapPoint;
   /** Offset from the finger in display points. Defaults to `{ x: 0, y: -32 }`. */
   offset?: MapPoint;
-  /** Soft halo color under a hovered drop-target marker, hex RGB or RGBA. Defaults to `strokeColor`, or #007AFF. */
-  highlightColor?: string;
 }
 
 export interface RouteDrag {
@@ -200,6 +202,8 @@ export interface MapSurfaceProps extends HybridViewProps {
   pinDragPreview?: DragPreview;
   /** Display points added around each drop-target marker's icon bounds for `hover` and `end` hit testing. Defaults to 0. */
   dropRadius?: number;
+  /** Spreads overlapping markers into a compact native 3-row grid (4 pt margin) at the current zoom. Defaults to true. */
+  clusterMarkers?: boolean;
   onDrag?: (event: MapDragEvent) => void;
 }
 

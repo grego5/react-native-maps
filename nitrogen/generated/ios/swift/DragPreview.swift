@@ -18,7 +18,7 @@ public extension DragPreview {
   /**
    * Create a new instance of `DragPreview`.
    */
-  init(style: DragPreviewStyle?, strokeColor: String?, strokeWidth: Double?, dashPattern: [Double]?, image: MarkerImage?, anchor: MapPoint?, offset: MapPoint?, highlightColor: String?) {
+  init(style: DragPreviewStyle?, strokeColor: String?, strokeWidth: Double?, dashPattern: [Double]?, image: MarkerImage?, hoverImage: MarkerImage?, anchor: MapPoint?, offset: MapPoint?) {
     self.init({ () -> bridge.std__optional_DragPreviewStyle_ in
       if let __unwrappedValue = style {
         return bridge.create_std__optional_DragPreviewStyle_(__unwrappedValue)
@@ -55,6 +55,12 @@ public extension DragPreview {
       } else {
         return .init()
       }
+    }(), { () -> bridge.std__optional_MarkerImage_ in
+      if let __unwrappedValue = hoverImage {
+        return bridge.create_std__optional_MarkerImage_(__unwrappedValue)
+      } else {
+        return .init()
+      }
     }(), { () -> bridge.std__optional_MapPoint_ in
       if let __unwrappedValue = anchor {
         return bridge.create_std__optional_MapPoint_(__unwrappedValue)
@@ -64,12 +70,6 @@ public extension DragPreview {
     }(), { () -> bridge.std__optional_MapPoint_ in
       if let __unwrappedValue = offset {
         return bridge.create_std__optional_MapPoint_(__unwrappedValue)
-      } else {
-        return .init()
-      }
-    }(), { () -> bridge.std__optional_std__string_ in
-      if let __unwrappedValue = highlightColor {
-        return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
       } else {
         return .init()
       }
@@ -123,6 +123,11 @@ public extension DragPreview {
   }
   
   @inline(__always)
+  var hoverImage: MarkerImage? {
+    return self.__hoverImage.value
+  }
+  
+  @inline(__always)
   var anchor: MapPoint? {
     return self.__anchor.value
   }
@@ -130,17 +135,5 @@ public extension DragPreview {
   @inline(__always)
   var offset: MapPoint? {
     return self.__offset.value
-  }
-  
-  @inline(__always)
-  var highlightColor: String? {
-    return { () -> String? in
-      if bridge.has_value_std__optional_std__string_(self.__highlightColor) {
-        let __unwrapped = bridge.get_std__optional_std__string_(self.__highlightColor)
-        return String(__unwrapped)
-      } else {
-        return nil
-      }
-    }()
   }
 }

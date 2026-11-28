@@ -78,6 +78,15 @@ enum CameraMath {
     )
   }
 
+  /// Screen-space offset in display points from `origin` to `target` at `zoom`; y grows downward.
+  static func pointOffset(from origin: Coordinate, to target: Coordinate, zoom: Double) -> MapPoint {
+    let worldPoints = tile * pow(2, zoom)
+    let dLon = positiveMod(target.longitude - origin.longitude + 540, 360) - 180
+    let dx = dLon * worldPoints / 360
+    let dy = (mercatorY(origin.latitude) - mercatorY(target.latitude)) * worldPoints / (2 * .pi)
+    return MapPoint(x: dx, y: dy)
+  }
+
   /// How to bring screen `points` inside `padding` of a `width` by `height` view: not at all, by
   /// the smallest pan, or by a fit when they do not fit at the current zoom.
   static func reveal(_ points: [MapPoint], width: Double, height: Double, padding: EdgePadding?) throws -> Reveal {

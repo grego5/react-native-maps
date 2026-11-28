@@ -4,7 +4,7 @@ import UIKit
 protocol MapPresenter: AnyObject {
   var view: UIView { get }
   var onRendered: (() -> Void)? { get set }
-  var onSDKTap: ((CLLocationCoordinate2D, String?) -> Void)? { get set }
+  var onSDKTap: ((CLLocationCoordinate2D, CLLocationCoordinate2D, String?) -> Void)? { get set }
   var needsMapTapRecognizer: Bool { get }
   var onPOITap: ((MapPoiTap) -> Void)? { get set }
   func setPOITapsEnabled(_ enabled: Bool)
@@ -14,16 +14,21 @@ protocol MapPresenter: AnyObject {
   func suspendCameraGestures() -> () -> Void
   /// Called by the SDK; `MapDragGesture` owns it and forwards one `.start` per `.idle`.
   var onCamera: ((MapCameraPhase) -> Void)? { get set }
+  /// Called on each camera frame during pans and zooms for smooth native marker layout updates.
+  var onCameraFrame: (() -> Void)? { get set }
   var camera: MapCamera { get }
   var flatNorthUp: Bool { get }
   func hideDraggedRoute(_ id: String)
   func restoreDraggedRoute(_ id: String)
-  /// Bitmap image to draw on the drag overlay when hovered.
-  func overlayMarkerImage(for id: String) -> UIImage?
+  /// Base icon size in display points for overlap layout and drop-target hit testing.
   func markerIconSize(for id: String) -> CGSize?
-  func hideMarker(_ id: String)
-  func restoreMarker(_ id: String)
-  var onMarkerImageLoaded: ((String) -> Void)? { get set }
+  /// Updates the marker's displayed native coordinate without changing its logical base coordinate.
+  func setMarkerDisplayedCoordinate(_ id: String, coordinate: CLLocationCoordinate2D)
+  /// Returns the marker's currently displayed native coordinate.
+  func displayedCoordinate(for id: String) -> CLLocationCoordinate2D?
+  /// Sets the currently hovered marker and the active drag's fallback `hoverImage` (`nil` clears hover).
+  func setHoverTarget(_ id: String?, fallbackImage: UIImage?)
+  var onMarkerImageLoaded: (() -> Void)? { get set }
 
   func apply(_ options: MapOptions?)
   func applyMarkers(_ specs: [MapMarker])
@@ -79,7 +84,18 @@ extension CLLocationCoordinate2D {
 }
 
 func orderedRoutes(_ specs: [MapRoute]) -> [MapRoute] {
-  specs.enumerated().sorted {
+  var prev = -Double.infinity
+  var sorted = true
+  for spec in specs {
+    let z = spec.zIndex ?? 0
+    if z < prev {
+      sorted = false
+      break
+    }
+    prev = z
+  }
+  if sorted { return specs }
+  return specs.enumerated().sorted {
     let lhs = $0.element.zIndex ?? 0
     let rhs = $1.element.zIndex ?? 0
     return lhs == rhs ? $0.offset < $1.offset : lhs < rhs
@@ -88,7 +104,18 @@ func orderedRoutes(_ specs: [MapRoute]) -> [MapRoute] {
 
 /// Markers sorted by `zIndex`; input order breaks ties, as for routes.
 func orderedMarkers(_ specs: [MapMarker]) -> [MapMarker] {
-  specs.enumerated().sorted {
+  var prev = -Double.infinity
+  var sorted = true
+  for spec in specs {
+    let z = spec.zIndex ?? 0
+    if z < prev {
+      sorted = false
+      break
+    }
+    prev = z
+  }
+  if sorted { return specs }
+  return specs.enumerated().sorted {
     let lhs = $0.element.zIndex ?? 0
     let rhs = $1.element.zIndex ?? 0
     return lhs == rhs ? $0.offset < $1.offset : lhs < rhs

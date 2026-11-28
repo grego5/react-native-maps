@@ -24,6 +24,7 @@ public protocol HybridMapSurfaceSpec_protocol: HybridObject, HybridView {
   var pinDragEnabled: Bool? { get set }
   var pinDragPreview: DragPreview? { get set }
   var dropRadius: Double? { get set }
+  var clusterMarkers: Bool? { get set }
   var onDrag: ((_ event: MapDragEvent) -> Void)? { get set }
 
   // Methods

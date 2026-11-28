@@ -126,6 +126,8 @@ namespace margelo::nitro::mapssession {
       virtual void setPinDragPreview(const std::optional<DragPreview>& pinDragPreview) = 0;
       virtual std::optional<double> getDropRadius() = 0;
       virtual void setDropRadius(std::optional<double> dropRadius) = 0;
+      virtual std::optional<bool> getClusterMarkers() = 0;
+      virtual void setClusterMarkers(std::optional<bool> clusterMarkers) = 0;
       virtual std::optional<std::function<void(const MapDragEvent& /* event */)>> getOnDrag() = 0;
       virtual void setOnDrag(const std::optional<std::function<void(const MapDragEvent& /* event */)>>& onDrag) = 0;
 
