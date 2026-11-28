@@ -53,6 +53,8 @@ namespace margelo::nitro::mapssession {
       jni::local_ref<JMapPoint> anchor = this->getFieldValue(fieldAnchor);
       static const auto fieldOffset = clazz->getField<JMapPoint>("offset");
       jni::local_ref<JMapPoint> offset = this->getFieldValue(fieldOffset);
+      static const auto fieldHighlightColor = clazz->getField<jni::JString>("highlightColor");
+      jni::local_ref<jni::JString> highlightColor = this->getFieldValue(fieldHighlightColor);
       return DragPreview(
         style != nullptr ? std::make_optional(style->toCpp()) : std::nullopt,
         strokeColor != nullptr ? std::make_optional(strokeColor->toStdString()) : std::nullopt,
@@ -65,7 +67,8 @@ namespace margelo::nitro::mapssession {
         }()) : std::nullopt,
         image != nullptr ? std::make_optional(image->toCpp()) : std::nullopt,
         anchor != nullptr ? std::make_optional(anchor->toCpp()) : std::nullopt,
-        offset != nullptr ? std::make_optional(offset->toCpp()) : std::nullopt
+        offset != nullptr ? std::make_optional(offset->toCpp()) : std::nullopt,
+        highlightColor != nullptr ? std::make_optional(highlightColor->toStdString()) : std::nullopt
       );
     }
 
@@ -75,7 +78,7 @@ namespace margelo::nitro::mapssession {
      */
     [[maybe_unused]]
     static jni::local_ref<JDragPreview::javaobject> fromCpp(const DragPreview& value) {
-      using JSignature = JDragPreview(jni::alias_ref<JDragPreviewStyle>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMapPoint>, jni::alias_ref<JMapPoint>);
+      using JSignature = JDragPreview(jni::alias_ref<JDragPreviewStyle>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMapPoint>, jni::alias_ref<JMapPoint>, jni::alias_ref<jni::JString>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -91,7 +94,8 @@ namespace margelo::nitro::mapssession {
         }() : nullptr,
         value.image.has_value() ? JMarkerImage::fromCpp(value.image.value()) : nullptr,
         value.anchor.has_value() ? JMapPoint::fromCpp(value.anchor.value()) : nullptr,
-        value.offset.has_value() ? JMapPoint::fromCpp(value.offset.value()) : nullptr
+        value.offset.has_value() ? JMapPoint::fromCpp(value.offset.value()) : nullptr,
+        value.highlightColor.has_value() ? jni::make_jstring(value.highlightColor.value()) : nullptr
       );
     }
   };

@@ -56,10 +56,11 @@ namespace margelo::nitro::mapssession {
     std::optional<MarkerImage> image     SWIFT_PRIVATE;
     std::optional<MapPoint> anchor     SWIFT_PRIVATE;
     std::optional<MapPoint> offset     SWIFT_PRIVATE;
+    std::optional<std::string> highlightColor     SWIFT_PRIVATE;
 
   public:
     DragPreview() = default;
-    explicit DragPreview(std::optional<DragPreviewStyle> style, std::optional<std::string> strokeColor, std::optional<double> strokeWidth, std::optional<std::vector<double>> dashPattern, std::optional<MarkerImage> image, std::optional<MapPoint> anchor, std::optional<MapPoint> offset): style(style), strokeColor(strokeColor), strokeWidth(strokeWidth), dashPattern(dashPattern), image(image), anchor(anchor), offset(offset) {}
+    explicit DragPreview(std::optional<DragPreviewStyle> style, std::optional<std::string> strokeColor, std::optional<double> strokeWidth, std::optional<std::vector<double>> dashPattern, std::optional<MarkerImage> image, std::optional<MapPoint> anchor, std::optional<MapPoint> offset, std::optional<std::string> highlightColor): style(style), strokeColor(strokeColor), strokeWidth(strokeWidth), dashPattern(dashPattern), image(image), anchor(anchor), offset(offset), highlightColor(highlightColor) {}
 
   public:
     friend bool operator==(const DragPreview& lhs, const DragPreview& rhs) = default;
@@ -81,7 +82,8 @@ namespace margelo::nitro {
         JSIConverter<std::optional<std::vector<double>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "dashPattern"))),
         JSIConverter<std::optional<margelo::nitro::mapssession::MarkerImage>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "image"))),
         JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "anchor"))),
-        JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "offset")))
+        JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "offset"))),
+        JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "highlightColor")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::mapssession::DragPreview& arg) {
@@ -93,6 +95,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "image"), JSIConverter<std::optional<margelo::nitro::mapssession::MarkerImage>>::toJSI(runtime, arg.image));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "anchor"), JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::toJSI(runtime, arg.anchor));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "offset"), JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::toJSI(runtime, arg.offset));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "highlightColor"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.highlightColor));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -110,6 +113,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::optional<margelo::nitro::mapssession::MarkerImage>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "image")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "anchor")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "offset")))) return false;
+      if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "highlightColor")))) return false;
       return true;
     }
   };

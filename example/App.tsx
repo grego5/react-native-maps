@@ -53,6 +53,7 @@ const stackMarkers: MapMarker[] = [
     title: 'A: zIndex 2',
     description: 'Tap opens this callout',
     zIndex: 2,
+    dropTarget: true,
   },
   {
     id: 'middle',
@@ -60,18 +61,21 @@ const stackMarkers: MapMarker[] = [
     title: 'B: zIndex 1, first',
     description: 'Opened from the button',
     zIndex: 1,
+    dropTarget: true,
   },
   {
     id: 'bottom',
     coordinate: { latitude: 39.18, longitude: -120.62 },
     title: 'zIndex 1, second',
     zIndex: 1,
+    dropTarget: true,
   },
   {
     id: 'bundled',
     coordinate: { latitude: 39.6, longitude: -121.2 },
     title: 'require() asset',
     image: pin,
+    dropTarget: true,
   },
   {
     id: 'dot',
@@ -79,6 +83,7 @@ const stackMarkers: MapMarker[] = [
     title: 'Centered',
     anchor: { x: 0.5, y: 0.5 },
     image: imageURI ? { uri: imageURI, scale: 2 } : undefined,
+    dropTarget: true,
   },
 ];
 
@@ -104,11 +109,13 @@ const describeCamera = ({ center, zoom }: MapCamera) =>
 const routePreview: DragPreview = {
   strokeColor: '#FF3B30',
   strokeWidth: 4,
+  highlightColor: '#FF9500',
   image: pin,
   offset: { x: 8, y: -44 },
 };
 const pinDragPreview: DragPreview = {
   strokeColor: '#5856D6',
+  highlightColor: '#5856D6',
   image: imageURI ? { uri: imageURI, scale: 2 } : undefined,
   anchor: { x: 0.5, y: 0.5 },
 };
@@ -202,6 +209,8 @@ function MapDemo() {
   // Markers and routes
   const [markers, setMarkers] = useState(routeMarkers);
   const [dashed, setDashed] = useState(true);
+  const [hoverTarget, setHoverTarget] = useState<{ targetId?: string; markerIds: string[] } | null>(null);
+  const [dropChoices, setDropChoices] = useState<{ candidateIds: string[]; selectedId: string } | null>(null);
   // Events
   const [tapEvent, setTapEvent] = useState('none');
   const [poiEvent, setPoiEvent] = useState('none');
@@ -210,6 +219,16 @@ function MapDemo() {
   const [multipleRoutes, setMultipleRoutes] = useState(false);
   const visibleRoutes = useMemo(() => demoRoutes(previewMode, dashed, multipleRoutes), [previewMode, dashed, multipleRoutes]);
   const [cameraEvent, setCameraEvent] = useState('none');
+  const markerTitleById = useMemo(
+    () => new Map(markers.map((marker) => [marker.id, marker.title ?? marker.id])),
+    [markers],
+  );
+  const displayedMarkers = useMemo(() => {
+    if (!dropChoices) return markers;
+    const hidden = new Set(dropChoices.candidateIds);
+    hidden.delete(dropChoices.selectedId);
+    return markers.filter((marker) => !hidden.has(marker.id));
+  }, [markers, dropChoices]);
 
   const report = useCallback((error: unknown) => setStatus(String(error)), []);
   const onMapLayout = useCallback(({ nativeEvent: { layout } }: LayoutChangeEvent) => {
@@ -233,10 +252,19 @@ function MapDemo() {
   const onPoiTap = useCallback(({ name, placeId }: MapPoiTap) => {
     setPoiEvent(`${name} (${placeId ?? 'no placeId'})`);
   }, []);
-  const onDrag = useCallback(({ phase, routeId, routeIds, markerIds }: MapDragEvent) => {
+  const onDrag = useCallback(({ phase, routeId, routeIds, targetId, markerIds }: MapDragEvent) => {
     if (phase === 'move') return;
-    const near = phase === 'end' ? ` near [${markerIds.join(', ')}]` : '';
-    setDragEvent(`${routeId ?? 'pin'} ${phase} on [${routeIds.join(', ')}]${near}`);
+    if (phase === 'hover') {
+      setHoverTarget(targetId ? { targetId, markerIds } : null);
+    } else if (phase === 'end' || phase === 'cancel') {
+      setHoverTarget(null);
+      if (phase === 'end' && markerIds.length > 1) {
+        setDropChoices({ candidateIds: markerIds, selectedId: targetId ?? markerIds[0] });
+      }
+    }
+    const target = targetId ? ` target ${targetId}` : '';
+    const near = phase === 'end' || phase === 'hover' ? ` hits [${markerIds.join(', ')}]` : '';
+    setDragEvent(`${routeId ?? 'pin'} ${phase} on [${routeIds.join(', ')}]${target}${near}`);
   }, []);
   const onCameraMove = useCallback(({ phase, camera }: MapCameraEvent) => {
     if (phase === 'start') moveStarted.current = performance.now();
@@ -259,7 +287,7 @@ function MapDemo() {
         {visible && (
           <MapSurface
             provider={provider}
-            markers={markers}
+            markers={displayedMarkers}
             routes={visibleRoutes}
             style={styles.map}
             onLayout={onMapLayout}
@@ -286,6 +314,44 @@ function MapDemo() {
           />
         )}
         {!visible && <Text style={styles.emptyMap}>Map detached</Text>}
+        {hoverTarget?.targetId && (
+          <View pointerEvents="none" style={styles.hoverBanner}>
+            <Text style={styles.hoverBannerText}>
+              {markerTitleById.get(hoverTarget.targetId) ?? hoverTarget.targetId}
+              {hoverTarget.markerIds.length > 1 ? ` (+${hoverTarget.markerIds.length - 1} more)` : ''}
+            </Text>
+          </View>
+        )}
+        {dropChoices && (
+          <View style={styles.pickerCard}>
+            <Text style={styles.pickerTitle}>Select drop marker</Text>
+            {dropChoices.candidateIds.map((id) => {
+              const selected = id === dropChoices.selectedId;
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => setDropChoices({ ...dropChoices, selectedId: id })}
+                  style={[styles.radioRow, selected && styles.radioRowSelected]}>
+                  <View style={[styles.radioOuter, selected && styles.radioOuterSelected]}>
+                    {selected && <View style={styles.radioInner} />}
+                  </View>
+                  <Text style={styles.radioLabel}>{markerTitleById.get(id) ?? id}</Text>
+                </Pressable>
+              );
+            })}
+            <Row>
+              <Button
+                title="Confirm"
+                primary
+                onPress={() => {
+                  setStatus(`Selected drop marker: ${markerTitleById.get(dropChoices.selectedId) ?? dropChoices.selectedId}`);
+                  setDropChoices(null);
+                }}
+              />
+              <Button title="Cancel" onPress={() => setDropChoices(null)} />
+            </Row>
+          </View>
+        )}
       </View>
       <View style={styles.toolbar}>
         <Button
@@ -721,5 +787,52 @@ const styles = StyleSheet.create({
   eventLabel: { color: '#172B46', fontWeight: '700' },
   result: { paddingHorizontal: 16, paddingVertical: 8, gap: 4 },
   resultText: { color: '#172B46', fontSize: 14, fontWeight: '600' },
+  hoverBanner: {
+    position: 'absolute',
+    top: 12,
+    alignSelf: 'center',
+    backgroundColor: 'rgba(23, 43, 70, 0.92)',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+  },
+  hoverBannerText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
+  pickerCard: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 14,
+    gap: 8,
+    elevation: 6,
+    shadowColor: '#000000',
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+  },
+  pickerTitle: { color: '#172B46', fontSize: 15, fontWeight: '700' },
+  radioRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  radioRowSelected: { backgroundColor: '#E8EEF6' },
+  radioOuter: {
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    borderWidth: 2,
+    borderColor: '#6B7C93',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuterSelected: { borderColor: '#174795' },
+  radioInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#174795' },
+  radioLabel: { color: '#172B46', fontSize: 14, fontWeight: '500' },
 });
 

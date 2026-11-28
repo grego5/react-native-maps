@@ -7,6 +7,9 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -17,6 +20,8 @@ import android.view.ViewConfiguration
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 
 internal class SurfaceDrag(
   private val host: View,
@@ -26,6 +31,10 @@ internal class SurfaceDrag(
   private val flatNorthUp: () -> Boolean,
   private val hideRoute: (String) -> Unit,
   private val restoreRoute: (String) -> Unit,
+  private val overlayMarkerBitmap: (String) -> Bitmap?,
+  private val hideMarker: (String) -> Unit,
+  private val liftMarker: (String, Float) -> Unit,
+  private val restoreMarker: (String) -> Unit,
   private val emitTap: (MapTap) -> Unit,
 ) {
   var onDrag: ((MapDragEvent) -> Unit)? = null
@@ -61,6 +70,19 @@ internal class SurfaceDrag(
     var loading = false
   }
 
+  private class HoverPresentation(
+    val id: String,
+    val point: PointF,
+    val anchorX: Float,
+    val anchorY: Float,
+    val widthPx: Float,
+    val overlayBitmap: Bitmap?,
+    val animStartNanos: Long,
+    var animProgress: Float,
+    var haloShader: RadialGradient? = null,
+    var haloShaderEased: Float = -1f,
+  )
+
   /** The preview chosen at drag start, with paints built once per drag. */
   private class Drag(
     val route: MapRoute?,
@@ -83,8 +105,16 @@ internal class SurfaceDrag(
       }
     }
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = stroke.color }
+    val highlightColor: Int = parseHexColor(preview?.highlightColor) ?: stroke.color
+    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val shadowRect = RectF()
+    val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     val path = Path()
     var cord: Cord? = null
+    var dropCandidates: List<DropTargets.Candidate>? = null
+    var hoverMatch: DropTargets.Match = EMPTY_MATCH
+    var hoverPresentation: HoverPresentation? = null
   }
 
   private class Cord(
@@ -109,7 +139,8 @@ internal class SurfaceDrag(
   /** Markers in input order, for drop and query hits. */
   private var markers: List<MapMarker> = emptyList()
   private var markerCoordinates: Map<String, Coordinate> = emptyMap()
-  /** Display points around the drop point searched for markers on END. */
+  private var dropTargetIds: Set<String> = emptySet()
+  /** Display points added around each eligible drop-target marker's icon bounds for hover and end hit testing. */
   var dropRadius = 0.0
   private var active: Drag? = null
   private var restingCover: RestingCover? = null
@@ -123,6 +154,18 @@ internal class SurfaceDrag(
         restingCover = null
         host.invalidate()
       } else {
+        Choreographer.getInstance().postFrameCallback(this)
+      }
+    }
+  }
+  private val hoverTick = object : Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) {
+      val presentation = active?.hoverPresentation ?: return
+      val elapsed = (frameTimeNanos - presentation.animStartNanos).coerceAtLeast(0L)
+      val progress = (elapsed.toFloat() / HOVER_ANIM_NANOS.toFloat()).coerceIn(0f, 1f)
+      presentation.animProgress = progress
+      host.invalidate()
+      if (progress < 1f) {
         Choreographer.getInstance().postFrameCallback(this)
       }
     }
@@ -163,9 +206,10 @@ internal class SurfaceDrag(
                 return true
               }
             }
+            updateHover(drag)
             host.postInvalidateOnAnimation()
           }
-          dispatch(drag, MapDragPhase.MOVE)
+          if (active === drag) dispatch(drag, MapDragPhase.MOVE)
         } else if (hypot(point.x - origin.x, point.y - origin.y) > slop) {
           main.removeCallbacks(start)
         }
@@ -175,7 +219,8 @@ internal class SurfaceDrag(
         main.removeCallbacks(start)
         active?.let { drag ->
           drag.point = PointF(event.x, event.y).offsetFor(drag.preview)
-          finish(MapDragPhase.END)
+          val finalMatch = matchHover(drag)
+          finish(MapDragPhase.END, finalMatch)
         }
       }
     }
@@ -213,6 +258,7 @@ internal class SurfaceDrag(
     host.parent?.requestDisallowInterceptTouchEvent(true)
     host.invalidate()
     dispatch(drag, MapDragPhase.START)
+    if (active === drag) updateHover(drag)
   }
 
   fun viewportChanged() {
@@ -223,6 +269,8 @@ internal class SurfaceDrag(
       return
     }
     drag.projectedAnchors = drag.anchors.mapNotNull(project)
+    drag.dropCandidates = null
+    updateHover(drag)
     host.invalidate()
   }
 
@@ -258,11 +306,26 @@ internal class SurfaceDrag(
     markerCoordinates = buildMap(markers.size) {
       for (marker in markers) putIfAbsent(marker.id, marker.coordinate)
     }
+    dropTargetIds = buildSet {
+      for (marker in markers) if (marker.dropTarget == true) add(marker.id)
+    }
     val drag = active ?: return
-    val route = drag.route ?: return
-    if (route.drag?.preview?.style != DragPreviewStyle.PEEL &&
+    val route = drag.route
+    if (route != null && route.drag?.preview?.style != DragPreviewStyle.PEEL &&
       route.drag?.anchorMarkerIds != null && resolveAnchors(route) != drag.anchors
-    ) cancel()
+    ) {
+      cancel()
+      return
+    }
+    drag.dropCandidates = null
+    updateHover(drag)
+  }
+
+  fun markerIconLoaded(id: String) {
+    val drag = active ?: return
+    if (id !in dropTargetIds) return
+    drag.dropCandidates = null
+    updateHover(drag)
   }
 
   /** A route with marker anchors can drag once every connected marker is present. */
@@ -325,7 +388,7 @@ internal class SurfaceDrag(
   fun cancel() {
     main.removeCallbacks(start)
     clearRestingCover()
-    finish(MapDragPhase.CANCEL)
+    finish(MapDragPhase.CANCEL, EMPTY_MATCH)
   }
 
   private fun clearRestingCover() {
@@ -336,9 +399,10 @@ internal class SurfaceDrag(
     host.invalidate()
   }
 
-  private fun finish(phase: MapDragPhase) {
+  private fun finish(phase: MapDragPhase, match: DropTargets.Match) {
     val drag = active ?: return
     active = null
+    clearHoverPresentation(drag)
     drag.cord?.let { cord ->
       PeelDragBridge.destroy(cord.session)
       drag.route?.let { route ->
@@ -365,7 +429,7 @@ internal class SurfaceDrag(
     }
     host.parent?.requestDisallowInterceptTouchEvent(false)
     host.invalidate()
-    dispatch(drag, phase)
+    dispatch(drag, phase, match)
   }
 
   private fun releaseUnusedPreviewImage(source: MarkerImage): Boolean {
@@ -422,6 +486,7 @@ internal class SurfaceDrag(
       }
       canvas.drawPath(drag.path, drag.stroke)
     }
+    drawHoverHighlight(canvas, drag)
     val bitmap = drag.image?.bitmap
     if (bitmap == null) {
       canvas.drawCircle(point.x, point.y, density * 6, drag.fill)
@@ -431,6 +496,179 @@ internal class SurfaceDrag(
       val top = point.y - (anchor?.y ?: 1.0).toFloat() * bitmap.height
       canvas.drawBitmap(bitmap, left, top, null)
     }
+  }
+
+  private fun buildDropCandidates(): List<DropTargets.Candidate> {
+    val candidates = mutableListOf<DropTargets.Candidate>()
+    for ((index, marker) in markers.withIndex()) {
+      if (marker.dropTarget != true) continue
+      val projected = project(marker.coordinate) ?: continue
+      val bitmap = overlayMarkerBitmap(marker.id)
+      val widthDp = bitmap?.let { it.width / density.toDouble() } ?: DropTargets.DEFAULT_PIN_WIDTH
+      val heightDp = bitmap?.let { it.height / density.toDouble() } ?: DropTargets.DEFAULT_PIN_HEIGHT
+      val anchor = marker.anchor
+      candidates.add(
+        DropTargets.Candidate(
+          id = marker.id,
+          x = projected.x / density.toDouble(),
+          y = projected.y / density.toDouble(),
+          width = widthDp,
+          height = heightDp,
+          anchorX = anchor?.x ?: 0.5,
+          anchorY = anchor?.y ?: 1.0,
+          zIndex = marker.zIndex ?: 0.0,
+          index = index,
+        ),
+      )
+    }
+    return candidates
+  }
+
+  private fun matchHover(drag: Drag): DropTargets.Match {
+    val candidates = drag.dropCandidates ?: buildDropCandidates().also { drag.dropCandidates = it }
+    return DropTargets.find(
+      candidates,
+      drag.point.x / density.toDouble(),
+      drag.point.y / density.toDouble(),
+      dropRadius,
+    )
+  }
+
+  private fun updateHover(drag: Drag) {
+    val match = matchHover(drag)
+    val oldMatch = drag.hoverMatch
+    val visualChanged = applyHoverPresentation(drag, match.target)
+    val selectionChanged = match.markerIds != oldMatch.markerIds
+    drag.hoverMatch = match
+    if (visualChanged || selectionChanged) {
+      host.postInvalidateOnAnimation()
+    }
+    if (selectionChanged) {
+      dispatch(drag, MapDragPhase.HOVER, match)
+    }
+  }
+
+  private fun applyHoverPresentation(drag: Drag, target: DropTargets.Candidate?): Boolean {
+    val previous = drag.hoverPresentation
+    if (target == null) {
+      if (previous == null) return false
+      clearHoverPresentation(drag)
+      return true
+    }
+
+    val nextPoint = PointF((target.x * density).toFloat(), (target.y * density).toFloat())
+    val nextAnchorX = target.anchorX.toFloat()
+    val nextAnchorY = target.anchorY.toFloat()
+    val nextWidthPx = (target.width * density).toFloat()
+    val nextBitmap = overlayMarkerBitmap(target.id)
+    val liftPx = HOVER_LIFT_DP * density
+
+    if (previous?.id != target.id) {
+      if (previous != null) restoreMarker(previous.id)
+      Choreographer.getInstance().removeFrameCallback(hoverTick)
+      if (nextBitmap != null) hideMarker(target.id) else liftMarker(target.id, liftPx)
+      drag.hoverPresentation = HoverPresentation(
+        id = target.id,
+        point = nextPoint,
+        anchorX = nextAnchorX,
+        anchorY = nextAnchorY,
+        widthPx = nextWidthPx,
+        overlayBitmap = nextBitmap,
+        animStartNanos = System.nanoTime(),
+        animProgress = 0f,
+      )
+      Choreographer.getInstance().postFrameCallback(hoverTick)
+      return true
+    }
+
+    val bitmapChanged = nextBitmap !== previous.overlayBitmap
+    val geometryChanged =
+      nextPoint != previous.point ||
+        nextAnchorX != previous.anchorX ||
+        nextAnchorY != previous.anchorY ||
+        nextWidthPx != previous.widthPx
+    if (!bitmapChanged && !geometryChanged) return false
+
+    if (bitmapChanged) {
+      if (nextBitmap != null) hideMarker(target.id) else liftMarker(target.id, liftPx)
+    } else if (nextBitmap == null && nextPoint != previous.point) {
+      liftMarker(target.id, liftPx)
+    }
+    drag.hoverPresentation = HoverPresentation(
+      id = target.id,
+      point = nextPoint,
+      anchorX = nextAnchorX,
+      anchorY = nextAnchorY,
+      widthPx = nextWidthPx,
+      overlayBitmap = nextBitmap,
+      animStartNanos = previous.animStartNanos,
+      animProgress = previous.animProgress,
+    )
+    return true
+  }
+
+  private fun clearHoverPresentation(drag: Drag) {
+    Choreographer.getInstance().removeFrameCallback(hoverTick)
+    val previous = drag.hoverPresentation ?: return
+    drag.hoverPresentation = null
+    restoreMarker(previous.id)
+  }
+
+  private fun drawHoverHighlight(canvas: Canvas, drag: Drag) {
+    val presentation = drag.hoverPresentation ?: return
+    val p = presentation.animProgress.coerceIn(0f, 1f)
+    val inv = 1f - p
+    val eased = 1f - inv * inv * inv
+
+    val hx = presentation.point.x
+    val hy = presentation.point.y
+    if (eased > 0.001f) {
+      val colorAlpha = Color.alpha(drag.highlightColor) / 255f
+      if (colorAlpha > 0f) {
+        val haloBase = max(presentation.widthPx * 0.55f, 18f * density).coerceAtMost(36f * density)
+        val haloRadius = haloBase * (0.75f + 0.25f * eased)
+        val shader = presentation.haloShader?.takeIf { presentation.haloShaderEased == eased } ?: run {
+          val rgb = drag.highlightColor and 0x00FFFFFF
+          val centerAlpha = (0x56 * colorAlpha * eased).toInt().coerceIn(0, 255)
+          val midAlpha = (0x24 * colorAlpha * eased).toInt().coerceIn(0, 255)
+          RadialGradient(
+            hx,
+            hy,
+            max(haloRadius, 1f),
+            intArrayOf((centerAlpha shl 24) or rgb, (midAlpha shl 24) or rgb, rgb),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP,
+          ).also {
+            presentation.haloShader = it
+            presentation.haloShaderEased = eased
+          }
+        }
+        drag.haloPaint.shader = shader
+        canvas.drawCircle(hx, hy, haloRadius, drag.haloPaint)
+      }
+
+      // Subtle ground shadow ellipse under the lifted pin base.
+      val shadowRx = min(max(presentation.widthPx * 0.28f, 7f * density), 14f * density) * (0.85f + 0.15f * eased)
+      val shadowRy = shadowRx * 0.42f
+      val shadowAlpha = (0x30 * eased).toInt().coerceIn(0, 255)
+      drag.shadowPaint.color = shadowAlpha shl 24
+      drag.shadowRect.set(hx - shadowRx, hy - shadowRy, hx + shadowRx, hy + shadowRy)
+      canvas.drawOval(drag.shadowRect, drag.shadowPaint)
+    }
+
+    val bitmap = presentation.overlayBitmap ?: return
+    val scale = 1f + HOVER_SCALE_DELTA * eased
+    val liftPx = HOVER_LIFT_DP * density * eased
+    canvas.save()
+    canvas.translate(hx, hy - liftPx)
+    canvas.scale(scale, scale)
+    canvas.drawBitmap(
+      bitmap,
+      -presentation.anchorX * bitmap.width,
+      -presentation.anchorY * bitmap.height,
+      drag.bitmapPaint,
+    )
+    canvas.restore()
   }
 
   private fun startCord(route: MapRoute, press: PointF, target: PointF): Cord? {
@@ -501,11 +739,26 @@ internal class SurfaceDrag(
     }
   }
 
-  private fun dispatch(drag: Drag, phase: MapDragPhase) {
+  private fun dispatch(drag: Drag, phase: MapDragPhase, match: DropTargets.Match = EMPTY_MATCH) {
     val listener = onDrag ?: return
     val coordinate = unproject(drag.point) ?: return
-    val markerIds = if (phase == MapDragPhase.END) markersNear(drag.point, dropRadius) else emptyArray()
-    listener(MapDragEvent(phase, coordinate, drag.point.toMapPoint(), drag.route?.id, drag.routeIds, markerIds))
+    val includeTarget = phase == MapDragPhase.HOVER || phase == MapDragPhase.END
+    val target = if (includeTarget) match.target else null
+    val targetId = target?.id
+    val targetPoint = target?.let { MapPoint(it.x, it.y) }
+    val markerIds = if (includeTarget) match.markerIds.toTypedArray() else emptyArray()
+    listener(
+      MapDragEvent(
+        phase,
+        coordinate,
+        drag.point.toMapPoint(),
+        drag.route?.id,
+        drag.routeIds,
+        targetId,
+        targetPoint,
+        markerIds,
+      ),
+    )
   }
 
   private fun PointF.toMapPoint() = MapPoint(x.toDouble() / density, y.toDouble() / density)
@@ -521,6 +774,10 @@ internal class SurfaceDrag(
   private companion object {
     const val DEFAULT_COLOR = 0xFF007AFF.toInt()
     const val COVER_MIN_NANOS = 50_000_000L
+    const val HOVER_ANIM_NANOS = 120_000_000L
+    const val HOVER_SCALE_DELTA = 0.18f
+    const val HOVER_LIFT_DP = 4.5f
+    val EMPTY_MATCH = DropTargets.Match(null, emptyList())
   }
 }
 

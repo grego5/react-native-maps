@@ -18,7 +18,7 @@ public extension MapMarker {
   /**
    * Create a new instance of `MapMarker`.
    */
-  init(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, anchor: MapPoint?, zIndex: Double?) {
+  init(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, anchor: MapPoint?, zIndex: Double?, dropTarget: Bool?) {
     self.init(std.string(id), coordinate, { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = title {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -46,6 +46,12 @@ public extension MapMarker {
     }(), { () -> bridge.std__optional_double_ in
       if let __unwrappedValue = zIndex {
         return bridge.create_std__optional_double_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_bool_ in
+      if let __unwrappedValue = dropTarget {
+        return bridge.create_std__optional_bool_(__unwrappedValue)
       } else {
         return .init()
       }
@@ -101,6 +107,18 @@ public extension MapMarker {
     return { () -> Double? in
       if bridge.has_value_std__optional_double_(self.__zIndex) {
         let __unwrapped = bridge.get_std__optional_double_(self.__zIndex)
+        return __unwrapped
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var dropTarget: Bool? {
+    return { () -> Bool? in
+      if bridge.has_value_std__optional_bool_(self.__dropTarget) {
+        let __unwrapped = bridge.get_std__optional_bool_(self.__dropTarget)
         return __unwrapped
       } else {
         return nil

@@ -35,6 +35,12 @@ data class MapDragEvent(
   val routeIds: Array<String>,
   @DoNotStrip
   @Keep
+  val targetId: String?,
+  @DoNotStrip
+  @Keep
+  val targetPoint: MapPoint?,
+  @DoNotStrip
+  @Keep
   val markerIds: Array<String>
 ) {
   /* primary constructor */
@@ -47,6 +53,8 @@ data class MapDragEvent(
       && Objects.deepEquals(this.point, other.point)
       && Objects.deepEquals(this.routeId, other.routeId)
       && Objects.deepEquals(this.routeIds, other.routeIds)
+      && Objects.deepEquals(this.targetId, other.targetId)
+      && Objects.deepEquals(this.targetPoint, other.targetPoint)
       && Objects.deepEquals(this.markerIds, other.markerIds)
   }
 
@@ -57,6 +65,8 @@ data class MapDragEvent(
       point,
       routeId,
       routeIds,
+      targetId,
+      targetPoint,
       markerIds
     ).contentDeepHashCode()
   }
@@ -69,8 +79,8 @@ data class MapDragEvent(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(phase: MapDragPhase, coordinate: Coordinate, point: MapPoint, routeId: String?, routeIds: Array<String>, markerIds: Array<String>): MapDragEvent {
-      return MapDragEvent(phase, coordinate, point, routeId, routeIds, markerIds)
+    private fun fromCpp(phase: MapDragPhase, coordinate: Coordinate, point: MapPoint, routeId: String?, routeIds: Array<String>, targetId: String?, targetPoint: MapPoint?, markerIds: Array<String>): MapDragEvent {
+      return MapDragEvent(phase, coordinate, point, routeId, routeIds, targetId, targetPoint, markerIds)
     }
   }
 }

@@ -104,7 +104,8 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Long-pressing the orange route draws solid red connectors from the start and finish markers to the bundled pin, 8 points right of and 44 points above the finger. A standalone pin drag uses the default 32-point lift (all).
 - [ ] Drag the preview past the map edges and across the controls below it. The connectors, preview image, and default dot are clipped at the map viewport (all).
 - [ ] Move all shifts the origins of the next orange route drag. Clear demo pins disables the orange route drag and Restore enables it again. Moving or removing a connected marker during a drag cancels the preview (all).
-- [ ] Enable Test multiple draggable routes. A drag on the shared orange and purple line reports both route IDs on every phase, and a drop near markers lists them on `end` only (all).
+- [ ] Enable Test multiple draggable routes. A drag on the shared orange and purple line reports both route IDs on every phase (all).
+- [ ] Show stack and drag a route or standalone pin over the stack markers. Eligible (`dropTarget: true`) markers lift with a soft halo underneath and report `targetId`, `targetPoint`, and ranked eligible `markerIds` on `hover` and `end`; non-eligible markers (`start`, `finish`) do not highlight or report. Dropping over multiple overlapping eligible markers opens the radio picker, and selecting an option isolates that pin on the map (all).
 - [ ] Camera movement, a second finger, and detach cancel a drag, and a tap right after works normally (all).
 
 **Hits and events**

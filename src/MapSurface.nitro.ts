@@ -20,6 +20,8 @@ export interface MapMarker {
   anchor?: MapPoint;
   /** Markers draw from low to high; input order breaks ties. Defaults to 0. Markers always draw above routes. */
   zIndex?: number;
+  /** Whether dragging over this marker highlights it and includes it in `hover` and `end` events. Defaults to false. */
+  dropTarget?: boolean;
 }
 
 export type DragPreviewStyle = 'simple' | 'peel';
@@ -40,6 +42,8 @@ export interface DragPreview {
   anchor?: MapPoint;
   /** Offset from the finger in display points. Defaults to `{ x: 0, y: -32 }`. */
   offset?: MapPoint;
+  /** Soft halo color under a hovered drop-target marker, hex RGB or RGBA. Defaults to `strokeColor`, or #007AFF. */
+  highlightColor?: string;
 }
 
 export interface RouteDrag {
@@ -106,7 +110,7 @@ export interface MapPoiTap {
   coordinate: Coordinate;
 }
 
-export type MapDragPhase = 'start' | 'move' | 'end' | 'cancel';
+export type MapDragPhase = 'start' | 'move' | 'hover' | 'end' | 'cancel';
 
 export interface MapDragEvent {
   phase: MapDragPhase;
@@ -116,7 +120,11 @@ export interface MapDragEvent {
   routeId?: string;
   /** Every draggable route under the press, nearest first; the same on every event of one drag. */
   routeIds: string[];
-  /** On `end` only: markers within `dropRadius` of the drop point, nearest first. */
+  /** On `hover` and `end`: the highlighted drop-target marker, if any. */
+  targetId?: string;
+  /** Screen point of `targetId`'s coordinate in display points, when `targetId` is set. */
+  targetPoint?: MapPoint;
+  /** On `hover` and `end`: eligible drop-target markers whose hit area contains the lifted point, highest `zIndex` first, then nearest, then input order. */
   markerIds: string[];
 }
 
@@ -190,7 +198,7 @@ export interface MapSurfaceProps extends HybridViewProps {
   pinDragEnabled?: boolean;
   /** Styles a standalone pin drag. */
   pinDragPreview?: DragPreview;
-  /** Display points around a drop point that `onDrag` `end` searches for markers. Defaults to 0, which reports none. */
+  /** Display points added around each drop-target marker's icon bounds for `hover` and `end` hit testing. Defaults to 0. */
   dropRadius?: number;
   onDrag?: (event: MapDragEvent) => void;
 }

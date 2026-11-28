@@ -55,10 +55,11 @@ namespace margelo::nitro::mapssession {
     std::optional<MarkerImage> image     SWIFT_PRIVATE;
     std::optional<MapPoint> anchor     SWIFT_PRIVATE;
     std::optional<double> zIndex     SWIFT_PRIVATE;
+    std::optional<bool> dropTarget     SWIFT_PRIVATE;
 
   public:
     MapMarker() = default;
-    explicit MapMarker(std::string id, Coordinate coordinate, std::optional<std::string> title, std::optional<std::string> description, std::optional<MarkerImage> image, std::optional<MapPoint> anchor, std::optional<double> zIndex): id(id), coordinate(coordinate), title(title), description(description), image(image), anchor(anchor), zIndex(zIndex) {}
+    explicit MapMarker(std::string id, Coordinate coordinate, std::optional<std::string> title, std::optional<std::string> description, std::optional<MarkerImage> image, std::optional<MapPoint> anchor, std::optional<double> zIndex, std::optional<bool> dropTarget): id(id), coordinate(coordinate), title(title), description(description), image(image), anchor(anchor), zIndex(zIndex), dropTarget(dropTarget) {}
 
   public:
     friend bool operator==(const MapMarker& lhs, const MapMarker& rhs) = default;
@@ -80,7 +81,8 @@ namespace margelo::nitro {
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "description"))),
         JSIConverter<std::optional<margelo::nitro::mapssession::MarkerImage>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "image"))),
         JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "anchor"))),
-        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "zIndex")))
+        JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "zIndex"))),
+        JSIConverter<std::optional<bool>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "dropTarget")))
       );
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::mapssession::MapMarker& arg) {
@@ -92,6 +94,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "image"), JSIConverter<std::optional<margelo::nitro::mapssession::MarkerImage>>::toJSI(runtime, arg.image));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "anchor"), JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::toJSI(runtime, arg.anchor));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "zIndex"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.zIndex));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "dropTarget"), JSIConverter<std::optional<bool>>::toJSI(runtime, arg.dropTarget));
       return obj;
     }
     static inline bool canConvert(jsi::Runtime& runtime, const jsi::Value& value) {
@@ -109,6 +112,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::optional<margelo::nitro::mapssession::MarkerImage>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "image")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "anchor")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "zIndex")))) return false;
+      if (!JSIConverter<std::optional<bool>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "dropTarget")))) return false;
       return true;
     }
   };

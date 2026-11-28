@@ -31,8 +31,9 @@ namespace margelo::nitro::mapssession {
   enum class MapDragPhase {
     START      SWIFT_NAME(start) = 0,
     MOVE      SWIFT_NAME(move) = 1,
-    END      SWIFT_NAME(end) = 2,
-    CANCEL      SWIFT_NAME(cancel) = 3,
+    HOVER      SWIFT_NAME(hover) = 2,
+    END      SWIFT_NAME(end) = 3,
+    CANCEL      SWIFT_NAME(cancel) = 4,
   } CLOSED_ENUM;
 
 } // namespace margelo::nitro::mapssession
@@ -47,6 +48,7 @@ namespace margelo::nitro {
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("start"): return margelo::nitro::mapssession::MapDragPhase::START;
         case hashString("move"): return margelo::nitro::mapssession::MapDragPhase::MOVE;
+        case hashString("hover"): return margelo::nitro::mapssession::MapDragPhase::HOVER;
         case hashString("end"): return margelo::nitro::mapssession::MapDragPhase::END;
         case hashString("cancel"): return margelo::nitro::mapssession::MapDragPhase::CANCEL;
         default: [[unlikely]]
@@ -57,6 +59,7 @@ namespace margelo::nitro {
       switch (arg) {
         case margelo::nitro::mapssession::MapDragPhase::START: return JSIConverter<std::string>::toJSI(runtime, "start");
         case margelo::nitro::mapssession::MapDragPhase::MOVE: return JSIConverter<std::string>::toJSI(runtime, "move");
+        case margelo::nitro::mapssession::MapDragPhase::HOVER: return JSIConverter<std::string>::toJSI(runtime, "hover");
         case margelo::nitro::mapssession::MapDragPhase::END: return JSIConverter<std::string>::toJSI(runtime, "end");
         case margelo::nitro::mapssession::MapDragPhase::CANCEL: return JSIConverter<std::string>::toJSI(runtime, "cancel");
         default: [[unlikely]]
@@ -72,6 +75,7 @@ namespace margelo::nitro {
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("start"):
         case hashString("move"):
+        case hashString("hover"):
         case hashString("end"):
         case hashString("cancel"):
           return true;

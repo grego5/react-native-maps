@@ -15,10 +15,15 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   }
 
   private let map = MKMapView()
-  private let defaultIcon = UIImage(
-    systemName: "mappin.circle.fill",
-    withConfiguration: UIImage.SymbolConfiguration(pointSize: 20)
-  )?.withTintColor(.systemRed, renderingMode: .alwaysOriginal)
+  private let defaultIcon: UIImage? = {
+    guard let symbol = UIImage(
+      systemName: "mappin.circle.fill",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 20)
+    )?.withTintColor(.systemRed, renderingMode: .alwaysOriginal) else { return nil }
+    return UIGraphicsImageRenderer(size: symbol.size).image { _ in
+      symbol.draw(at: .zero)
+    }
+  }()
   private var markers = [String: Annotation]()
   private var markerOrder: [String] = []
   private var lines = [String: MKPolyline]()
@@ -35,7 +40,11 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   var onRendered: (() -> Void)?
   var onSDKTap: ((CLLocationCoordinate2D, String?) -> Void)?
   var onPOITap: ((MapPoiTap) -> Void)?
+  var onMarkerImageLoaded: ((String) -> Void)?
+
   private var poiSelectedAt: CFTimeInterval?
+  private var hiddenMarkerId: String?
+  private var applyingMarkers = false
   var needsMapTapRecognizer: Bool { true }
   var onCamera: ((MapCameraPhase) -> Void)?
   var view: UIView { map }
@@ -46,6 +55,8 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   }
 
   func applyMarkers(_ specs: [MapMarker]) {
+    applyingMarkers = true
+    defer { applyingMarkers = false }
     let ids = Set(specs.map(\.id))
     for id in markers.keys.filter({ !ids.contains($0) }) {
       if let removed = markers.removeValue(forKey: id) { map.removeAnnotation(removed) }
@@ -64,7 +75,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
           marker.rank = rank
           if let view = map.view(for: marker) { configure(view, for: marker) }
         }
-        updateMarkerIcon(marker, source: spec.image)
+        updateMarkerIcon(spec.id, marker: marker, source: spec.image)
       } else {
         let marker = Annotation()
         marker.coordinate = spec.coordinate.location
@@ -74,13 +85,13 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
         marker.rank = rank
         markers[spec.id] = marker
         map.addAnnotation(marker)
-        updateMarkerIcon(marker, source: spec.image)
+        updateMarkerIcon(spec.id, marker: marker, source: spec.image)
       }
     }
     markerOrder = ordered.map(\.id)
   }
 
-  private func updateMarkerIcon(_ marker: Annotation, source: MarkerImage?) {
+  private func updateMarkerIcon(_ id: String, marker: Annotation, source: MarkerImage?) {
     let key = source.map(MarkerImages.Key.init)
     guard marker.iconRequest?.key != key else { return }
     marker.iconRequest = nil
@@ -94,6 +105,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
             let image = try? result.get() else { return }
       marker.icon = image
       if let view = self.map.view(for: marker) { self.configure(view, for: marker) }
+      if !self.applyingMarkers { self.onMarkerImageLoaded?(id) }
     }
   }
 
@@ -172,6 +184,26 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     hiddenDragLine = nil
   }
 
+  func overlayMarkerImage(for id: String) -> UIImage? {
+    markers[id]?.icon ?? defaultIcon
+  }
+
+  func markerIconSize(for id: String) -> CGSize? {
+    (markers[id]?.icon ?? defaultIcon)?.size
+  }
+
+  func hideMarker(_ id: String) {
+    hiddenMarkerId = id
+    guard let marker = markers[id], let view = map.view(for: marker) else { return }
+    view.isHidden = true
+  }
+
+  func restoreMarker(_ id: String) {
+    if hiddenMarkerId == id { hiddenMarkerId = nil }
+    guard let marker = markers[id], let view = map.view(for: marker) else { return }
+    view.isHidden = false
+  }
+
   private func levelIndex(_ line: MKPolyline) -> Int? {
     map.overlays(in: .aboveRoads).firstIndex { $0 as AnyObject === line }
   }
@@ -192,6 +224,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     map.removeOverlays(lines.values.map { $0 })
     markers.removeAll()
     markerOrder.removeAll()
+    hiddenMarkerId = nil
     lines.removeAll()
     routeSpecs.removeAll()
     routeStyles.removeAll()
@@ -329,6 +362,11 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     marker.annotation = annotation
     marker.canShowCallout = true
     configure(marker, for: annotation)
+    if let hidden = hiddenMarkerId, markers[hidden] === annotation {
+      marker.isHidden = true
+    } else {
+      marker.isHidden = false
+    }
     return marker
   }
 
@@ -403,6 +441,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     onRendered = nil
     onSDKTap = nil
     onPOITap = nil
+    onMarkerImageLoaded = nil
     onCamera = nil
     map.delegate = nil
     snapshotters.values.forEach { $0.cancel() }

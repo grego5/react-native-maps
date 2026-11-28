@@ -18,8 +18,9 @@ import com.facebook.proguard.annotations.DoNotStrip
 enum class MapDragPhase(@DoNotStrip @Keep val value: Int) {
   START(0),
   MOVE(1),
-  END(2),
-  CANCEL(3);
+  HOVER(2),
+  END(3),
+  CANCEL(4);
 
   companion object
 }

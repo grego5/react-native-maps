@@ -49,6 +49,10 @@ namespace margelo::nitro::mapssession {
       jni::local_ref<jni::JString> routeId = this->getFieldValue(fieldRouteId);
       static const auto fieldRouteIds = clazz->getField<jni::JArrayClass<jni::JString>>("routeIds");
       jni::local_ref<jni::JArrayClass<jni::JString>> routeIds = this->getFieldValue(fieldRouteIds);
+      static const auto fieldTargetId = clazz->getField<jni::JString>("targetId");
+      jni::local_ref<jni::JString> targetId = this->getFieldValue(fieldTargetId);
+      static const auto fieldTargetPoint = clazz->getField<JMapPoint>("targetPoint");
+      jni::local_ref<JMapPoint> targetPoint = this->getFieldValue(fieldTargetPoint);
       static const auto fieldMarkerIds = clazz->getField<jni::JArrayClass<jni::JString>>("markerIds");
       jni::local_ref<jni::JArrayClass<jni::JString>> markerIds = this->getFieldValue(fieldMarkerIds);
       return MapDragEvent(
@@ -66,6 +70,8 @@ namespace margelo::nitro::mapssession {
           }
           return __vector;
         }(routeIds),
+        targetId != nullptr ? std::make_optional(targetId->toStdString()) : std::nullopt,
+        targetPoint != nullptr ? std::make_optional(targetPoint->toCpp()) : std::nullopt,
         [&](auto&& __input) {
           size_t __size = __input->size();
           std::vector<std::string> __vector;
@@ -85,7 +91,7 @@ namespace margelo::nitro::mapssession {
      */
     [[maybe_unused]]
     static jni::local_ref<JMapDragEvent::javaobject> fromCpp(const MapDragEvent& value) {
-      using JSignature = JMapDragEvent(jni::alias_ref<JMapDragPhase>, jni::alias_ref<JCoordinate>, jni::alias_ref<JMapPoint>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JArrayClass<jni::JString>>);
+      using JSignature = JMapDragEvent(jni::alias_ref<JMapDragPhase>, jni::alias_ref<JCoordinate>, jni::alias_ref<JMapPoint>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<jni::JString>>, jni::alias_ref<jni::JString>, jni::alias_ref<JMapPoint>, jni::alias_ref<jni::JArrayClass<jni::JString>>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -104,6 +110,8 @@ namespace margelo::nitro::mapssession {
           }
           return __array;
         }(value.routeIds),
+        value.targetId.has_value() ? jni::make_jstring(value.targetId.value()) : nullptr,
+        value.targetPoint.has_value() ? JMapPoint::fromCpp(value.targetPoint.value()) : nullptr,
         [&](auto&& __input) {
           size_t __size = __input.size();
           jni::local_ref<jni::JArrayClass<jni::JString>> __array = jni::JArrayClass<jni::JString>::newArray(__size);

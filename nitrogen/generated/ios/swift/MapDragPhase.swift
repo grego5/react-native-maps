@@ -21,6 +21,8 @@ public extension MapDragPhase {
         self = .start
       case "move":
         self = .move
+      case "hover":
+        self = .hover
       case "end":
         self = .end
       case "cancel":
@@ -39,6 +41,8 @@ public extension MapDragPhase {
         return "start"
       case .move:
         return "move"
+      case .hover:
+        return "hover"
       case .end:
         return "end"
       case .cancel:

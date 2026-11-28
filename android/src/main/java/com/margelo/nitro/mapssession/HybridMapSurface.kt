@@ -59,10 +59,17 @@ class HybridMapSurface @JvmOverloads constructor(
   private var cameraMoving = false
   /** The `initialFit` read at map creation, until the first nonempty layout applies it. */
   private var pendingFit: InitialFit? = null
-  private val markerHandles = mutableMapOf<String, Marker>()
-  private val markerAnchors = mutableMapOf<String, MapPoint>()
   private class IconRequest(val source: MarkerImage)
-  private val markerIcons = mutableMapOf<String, IconRequest>()
+  private class MarkerRecord(
+    val handle: Marker,
+    var basePosition: LatLng,
+    var anchor: MapPoint,
+    var iconRequest: IconRequest? = null,
+    var bitmap: Bitmap? = null,
+  )
+  private val markerRecords = mutableMapOf<String, MarkerRecord>()
+  private var liftedMarkerId: String? = null
+  private var applyingMarkers = false
   private val routeHandles = mutableMapOf<String, Polyline>()
   private var appliedRoutes: Map<String, MapRoute> = emptyMap()
   private val snapshots = mutableSetOf<Promise<String>>()
@@ -220,11 +227,10 @@ class HybridMapSurface @JvmOverloads constructor(
   private fun clearFeatures() {
     host?.drag?.cancel()
     host?.drag?.updateMarkers(emptyList())
-    markerHandles.values.forEach(Marker::remove)
+    markerRecords.values.forEach { it.handle.remove() }
     routeHandles.values.forEach(Polyline::remove)
-    markerHandles.clear()
-    markerIcons.clear()
-    markerAnchors.clear()
+    markerRecords.clear()
+    liftedMarkerId = null
     routeHandles.clear()
     appliedRoutes = emptyMap()
     host?.drag?.updateRoutes(appliedRoutes)
@@ -261,36 +267,45 @@ class HybridMapSurface @JvmOverloads constructor(
     if (!markersDirty) return
     markersDirty = false
     val markerIds = markers.mapTo(HashSet()) { it.id }
-    markerHandles.entries.removeAll { (id, marker) ->
+    markerRecords.entries.removeAll { (id, record) ->
       if (id in markerIds) false else {
-        markerIcons.remove(id)
-        markerAnchors.remove(id)
-        marker.remove()
+        if (liftedMarkerId == id) liftedMarkerId = null
+        record.handle.remove()
         true
       }
     }
     // Ranks keep equal zIndex values in input order, which the SDK does not guarantee for equal floats.
     val ordered = markers.sortedBy { it.zIndex ?: 0.0 }
-    host?.drag?.updateMarkers(markers.asList())
-    for ((rank, marker) in ordered.withIndex()) {
-      val position = marker.coordinate.toLatLng()
-      val native = markerHandles[marker.id] ?: liveMap.addMarker(
-        MarkerOptions().position(position).title(marker.title).snippet(marker.description),
-      )?.also {
-        it.tag = marker.id
-        markerHandles[marker.id] = it
-      } ?: continue
-      if (native.position != position) native.position = position
-      if (native.title != marker.title) native.title = marker.title
-      if (native.snippet != marker.description) native.snippet = marker.description
-      val anchor = marker.anchor ?: DEFAULT_ANCHOR
-      if (markerAnchors[marker.id] != anchor) {
-        native.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-        markerAnchors[marker.id] = anchor
+    applyingMarkers = true
+    try {
+      for ((rank, marker) in ordered.withIndex()) {
+        val position = marker.coordinate.toLatLng()
+        val anchor = marker.anchor ?: DEFAULT_ANCHOR
+        val record = markerRecords[marker.id] ?: liveMap.addMarker(
+          MarkerOptions().position(position).title(marker.title).snippet(marker.description),
+        )?.let { handle ->
+          handle.tag = marker.id
+          handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
+          MarkerRecord(handle, position, anchor).also { markerRecords[marker.id] = it }
+        } ?: continue
+        val native = record.handle
+        if (record.basePosition != position) {
+          record.basePosition = position
+          if (liftedMarkerId != marker.id) native.position = position
+        }
+        if (native.title != marker.title) native.title = marker.title
+        if (native.snippet != marker.description) native.snippet = marker.description
+        if (record.anchor != anchor) {
+          native.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
+          record.anchor = anchor
+        }
+        if (native.zIndex != rank.toFloat()) native.zIndex = rank.toFloat()
+        updateMarkerIcon(context, marker.id, record, marker.image)
       }
-      if (native.zIndex != rank.toFloat()) native.zIndex = rank.toFloat()
-      updateMarkerIcon(context, marker.id, native, marker.image)
+    } finally {
+      applyingMarkers = false
     }
+    host?.drag?.updateMarkers(markers.asList())
   }
 
   private fun applyRoutes(liveMap: GoogleMap, context: Context) {
@@ -344,6 +359,38 @@ class HybridMapSurface @JvmOverloads constructor(
     routeHandles[id]?.isVisible = true
   }
 
+  private fun hideMarker(id: String) {
+    val record = markerRecords[id] ?: return
+    if (liftedMarkerId == id) {
+      liftedMarkerId = null
+      record.handle.position = record.basePosition
+    }
+    record.handle.isVisible = false
+  }
+
+  private fun liftMarker(id: String, liftPx: Float) {
+    val record = markerRecords[id] ?: return
+    record.handle.isVisible = true
+    liftedMarkerId = id
+    val projection = map?.projection
+    if (projection != null && liftPx != 0f) {
+      val screen = projection.toScreenLocation(record.basePosition)
+      record.handle.position =
+        projection.fromScreenLocation(Point(screen.x, (screen.y - liftPx).roundToInt())) ?: record.basePosition
+    } else {
+      record.handle.position = record.basePosition
+    }
+  }
+
+  private fun restoreMarker(id: String) {
+    val record = markerRecords[id]
+    if (liftedMarkerId == id) {
+      liftedMarkerId = null
+      record?.let { it.handle.position = it.basePosition }
+    }
+    record?.handle?.isVisible = true
+  }
+
   /** Alternating dash and gap lengths, from display points to pixels. */
   private fun dashPattern(lengths: DoubleArray, density: Float): List<PatternItem> =
     lengths.mapIndexed { index, points ->
@@ -351,21 +398,25 @@ class HybridMapSurface @JvmOverloads constructor(
       if (index % 2 == 0) Dash(pixels) else Gap(pixels)
     }
 
-  private fun updateMarkerIcon(context: Context, id: String, marker: Marker, source: MarkerImage?) {
-    if (markerIcons[id]?.source == source) return
-    marker.setIcon(null)
+  private fun updateMarkerIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
+    if (record.iconRequest?.source == source) return
+    record.handle.setIcon(null)
+    record.bitmap = null
     if (source == null) {
-      markerIcons.remove(id)
+      record.iconRequest = null
       return
     }
     val request = IconRequest(source)
-    markerIcons[id] = request
+    record.iconRequest = request
     val owner = WeakReference(this)
     MarkerImages.load(context, source) { result ->
       val current = owner.get() ?: return@load
-      if (current.markerIcons[id] !== request) return@load
+      val live = current.markerRecords[id] ?: return@load
+      if (live.iconRequest !== request) return@load
       val bitmap = result.getOrNull() ?: return@load
-      current.markerHandles[id]?.setIcon(BitmapDescriptorFactory.fromBitmap(bitmap))
+      live.bitmap = bitmap
+      live.handle.setIcon(BitmapDescriptorFactory.fromBitmap(bitmap))
+      if (!current.applyingMarkers) current.host?.drag?.markerIconLoaded(id)
     }
   }
 
@@ -456,11 +507,11 @@ class HybridMapSurface @JvmOverloads constructor(
   }
 
   override fun showCallout(markerId: String) = withMap {
-    requireNotNull(markerHandles[markerId]) { "Unknown marker" }.showInfoWindow()
+    requireNotNull(markerRecords[markerId]) { "Unknown marker" }.handle.showInfoWindow()
   }
 
   override fun hideCallout() = withMap {
-    markerHandles.values.firstOrNull { it.isInfoWindowShown }?.hideInfoWindow()
+    markerRecords.values.firstOrNull { it.handle.isInfoWindowShown }?.handle?.hideInfoWindow()
     Unit
   }
 
@@ -601,6 +652,10 @@ class HybridMapSurface @JvmOverloads constructor(
       flatNorthUp = { map?.cameraPosition?.let { it.tilt == 0f && it.bearing == 0f } == true },
       hideRoute = this@HybridMapSurface::hideRoute,
       restoreRoute = this@HybridMapSurface::restoreRoute,
+      overlayMarkerBitmap = { id -> markerRecords[id]?.bitmap },
+      hideMarker = this@HybridMapSurface::hideMarker,
+      liftMarker = this@HybridMapSurface::liftMarker,
+      restoreMarker = this@HybridMapSurface::restoreMarker,
       dispatchToMap = { event -> super.dispatchTouchEvent(event) },
       emitTap = { event -> onTap?.invoke(event) },
     ).apply { onDrag = this@HybridMapSurface.onDrag }

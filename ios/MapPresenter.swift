@@ -18,6 +18,12 @@ protocol MapPresenter: AnyObject {
   var flatNorthUp: Bool { get }
   func hideDraggedRoute(_ id: String)
   func restoreDraggedRoute(_ id: String)
+  /// Bitmap image to draw on the drag overlay when hovered.
+  func overlayMarkerImage(for id: String) -> UIImage?
+  func markerIconSize(for id: String) -> CGSize?
+  func hideMarker(_ id: String)
+  func restoreMarker(_ id: String)
+  var onMarkerImageLoaded: ((String) -> Void)? { get set }
 
   func apply(_ options: MapOptions?)
   func applyMarkers(_ specs: [MapMarker])

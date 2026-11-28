@@ -38,7 +38,10 @@ data class MapMarker(
   val anchor: MapPoint?,
   @DoNotStrip
   @Keep
-  val zIndex: Double?
+  val zIndex: Double?,
+  @DoNotStrip
+  @Keep
+  val dropTarget: Boolean?
 ) {
   /* primary constructor */
 
@@ -52,6 +55,7 @@ data class MapMarker(
       && Objects.deepEquals(this.image, other.image)
       && Objects.deepEquals(this.anchor, other.anchor)
       && Objects.deepEquals(this.zIndex, other.zIndex)
+      && Objects.deepEquals(this.dropTarget, other.dropTarget)
   }
 
   override fun hashCode(): Int {
@@ -62,7 +66,8 @@ data class MapMarker(
       description,
       image,
       anchor,
-      zIndex
+      zIndex,
+      dropTarget
     ).contentDeepHashCode()
   }
 
@@ -74,8 +79,8 @@ data class MapMarker(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, anchor: MapPoint?, zIndex: Double?): MapMarker {
-      return MapMarker(id, coordinate, title, description, image, anchor, zIndex)
+    private fun fromCpp(id: String, coordinate: Coordinate, title: String?, description: String?, image: MarkerImage?, anchor: MapPoint?, zIndex: Double?, dropTarget: Boolean?): MapMarker {
+      return MapMarker(id, coordinate, title, description, image, anchor, zIndex, dropTarget)
     }
   }
 }

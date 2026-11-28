@@ -54,11 +54,13 @@ namespace margelo::nitro::mapssession {
     MapPoint point     SWIFT_PRIVATE;
     std::optional<std::string> routeId     SWIFT_PRIVATE;
     std::vector<std::string> routeIds     SWIFT_PRIVATE;
+    std::optional<std::string> targetId     SWIFT_PRIVATE;
+    std::optional<MapPoint> targetPoint     SWIFT_PRIVATE;
     std::vector<std::string> markerIds     SWIFT_PRIVATE;
 
   public:
     MapDragEvent() = default;
-    explicit MapDragEvent(MapDragPhase phase, Coordinate coordinate, MapPoint point, std::optional<std::string> routeId, std::vector<std::string> routeIds, std::vector<std::string> markerIds): phase(phase), coordinate(coordinate), point(point), routeId(routeId), routeIds(routeIds), markerIds(markerIds) {}
+    explicit MapDragEvent(MapDragPhase phase, Coordinate coordinate, MapPoint point, std::optional<std::string> routeId, std::vector<std::string> routeIds, std::optional<std::string> targetId, std::optional<MapPoint> targetPoint, std::vector<std::string> markerIds): phase(phase), coordinate(coordinate), point(point), routeId(routeId), routeIds(routeIds), targetId(targetId), targetPoint(targetPoint), markerIds(markerIds) {}
 
   public:
     friend bool operator==(const MapDragEvent& lhs, const MapDragEvent& rhs) = default;
@@ -79,6 +81,8 @@ namespace margelo::nitro {
         JSIConverter<margelo::nitro::mapssession::MapPoint>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "point"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "routeId"))),
         JSIConverter<std::vector<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "routeIds"))),
+        JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "targetId"))),
+        JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "targetPoint"))),
         JSIConverter<std::vector<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "markerIds")))
       );
     }
@@ -89,6 +93,8 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "point"), JSIConverter<margelo::nitro::mapssession::MapPoint>::toJSI(runtime, arg.point));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "routeId"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.routeId));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "routeIds"), JSIConverter<std::vector<std::string>>::toJSI(runtime, arg.routeIds));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "targetId"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.targetId));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "targetPoint"), JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::toJSI(runtime, arg.targetPoint));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "markerIds"), JSIConverter<std::vector<std::string>>::toJSI(runtime, arg.markerIds));
       return obj;
     }
@@ -105,6 +111,8 @@ namespace margelo::nitro {
       if (!JSIConverter<margelo::nitro::mapssession::MapPoint>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "point")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "routeId")))) return false;
       if (!JSIConverter<std::vector<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "routeIds")))) return false;
+      if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "targetId")))) return false;
+      if (!JSIConverter<std::optional<margelo::nitro::mapssession::MapPoint>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "targetPoint")))) return false;
       if (!JSIConverter<std::vector<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "markerIds")))) return false;
       return true;
     }

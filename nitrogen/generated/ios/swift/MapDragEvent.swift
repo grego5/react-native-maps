@@ -18,7 +18,7 @@ public extension MapDragEvent {
   /**
    * Create a new instance of `MapDragEvent`.
    */
-  init(phase: MapDragPhase, coordinate: Coordinate, point: MapPoint, routeId: String?, routeIds: [String], markerIds: [String]) {
+  init(phase: MapDragPhase, coordinate: Coordinate, point: MapPoint, routeId: String?, routeIds: [String], targetId: String?, targetPoint: MapPoint?, markerIds: [String]) {
     self.init(phase, coordinate, point, { () -> bridge.std__optional_std__string_ in
       if let __unwrappedValue = routeId {
         return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
@@ -31,6 +31,18 @@ public extension MapDragEvent {
         __vector.push_back(std.string(__item))
       }
       return __vector
+    }(), { () -> bridge.std__optional_std__string_ in
+      if let __unwrappedValue = targetId {
+        return bridge.create_std__optional_std__string_(std.string(__unwrappedValue))
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_MapPoint_ in
+      if let __unwrappedValue = targetPoint {
+        return bridge.create_std__optional_MapPoint_(__unwrappedValue)
+      } else {
+        return .init()
+      }
     }(), { () -> bridge.std__vector_std__string_ in
       var __vector = bridge.create_std__vector_std__string_(markerIds.count)
       for __item in markerIds {
@@ -70,6 +82,23 @@ public extension MapDragEvent {
   @inline(__always)
   var routeIds: [String] {
     return self.__routeIds.map({ __item in String(__item) })
+  }
+  
+  @inline(__always)
+  var targetId: String? {
+    return { () -> String? in
+      if bridge.has_value_std__optional_std__string_(self.__targetId) {
+        let __unwrapped = bridge.get_std__optional_std__string_(self.__targetId)
+        return String(__unwrapped)
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var targetPoint: MapPoint? {
+    return self.__targetPoint.value
   }
   
   @inline(__always)

@@ -10,6 +10,8 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     init(_ key: MarkerImages.Key) { self.key = key }
   }
   private var markerIcons = [String: IconRequest]()
+  private var markerBitmaps = [String: UIImage]()
+  private let defaultPinImage = GMSMarker.markerImage(with: nil)
   private var lines = [String: GMSPolyline]()
   private var routeSpecs: [MapRoute] = []
   private var dashedRoutes = Set<String>()
@@ -17,10 +19,12 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   private var configured: MapOptions?
   private var gesturesSuspended = false
   private var appliedStyle: String?
+  private var applyingMarkers = false
 
   var onRendered: (() -> Void)?
   var onSDKTap: ((CLLocationCoordinate2D, String?) -> Void)?
   var onPOITap: ((MapPoiTap) -> Void)?
+  var onMarkerImageLoaded: ((String) -> Void)?
   var onCamera: ((MapCameraPhase) -> Void)?
   var view: UIView { map }
 
@@ -30,9 +34,12 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   }
 
   func applyMarkers(_ specs: [MapMarker]) {
+    applyingMarkers = true
+    defer { applyingMarkers = false }
     let ids = Set(specs.map(\.id))
     for id in markers.keys.filter({ !ids.contains($0) }) {
       markerIcons.removeValue(forKey: id)
+      markerBitmaps.removeValue(forKey: id)
       markers.removeValue(forKey: id)?.map = nil
     }
     for (rank, spec) in orderedMarkers(specs).enumerated() {
@@ -103,6 +110,22 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     lines[id]?.map = map
   }
 
+  func overlayMarkerImage(for id: String) -> UIImage? {
+    markerBitmaps[id] ?? defaultPinImage
+  }
+
+  func markerIconSize(for id: String) -> CGSize? {
+    (markerBitmaps[id] ?? defaultPinImage).size
+  }
+
+  func hideMarker(_ id: String) {
+    markers[id]?.opacity = 0
+  }
+
+  func restoreMarker(_ id: String) {
+    markers[id]?.opacity = 1
+  }
+
   /// GMSPolyline dashes are geographic lengths, so they are converted at the camera's current
   /// scale and recomputed when the camera settles.
   private func applyDashes(_ spec: MapRoute, to line: GMSPolyline) {
@@ -118,6 +141,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     let key = source.map(MarkerImages.Key.init)
     guard markerIcons[id]?.key != key else { return }
     marker.icon = nil
+    markerBitmaps.removeValue(forKey: id)
     guard let key else {
       markerIcons.removeValue(forKey: id)
       return
@@ -126,7 +150,9 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     markerIcons[id] = request
     MarkerImages.shared.load(key) { [weak self] result in
       guard let self, self.markerIcons[id] === request, let image = try? result.get() else { return }
+      self.markerBitmaps[id] = image
       self.markers[id]?.icon = image
+      if !self.applyingMarkers { self.onMarkerImageLoaded?(id) }
     }
   }
 
@@ -135,6 +161,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     lines.values.forEach { $0.map = nil }
     markers.removeAll()
     markerIcons.removeAll()
+    markerBitmaps.removeAll()
     lines.removeAll()
     routeSpecs.removeAll()
     dashedRoutes.removeAll()
@@ -266,6 +293,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     onRendered = nil
     onSDKTap = nil
     onPOITap = nil
+    onMarkerImageLoaded = nil
     onCamera = nil
     map.delegate = nil
     clearFeatures()

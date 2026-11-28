@@ -58,7 +58,7 @@ export type MapSurfaceProps = Omit<ViewProps, 'children'> & MapOptions & {
   pinDragEnabled?: boolean;
   /** Styles a standalone pin drag. */
   pinDragPreview?: DragPreview;
-  /** Display points around a drop point that `onDrag` `end` searches for markers. Defaults to 0. */
+  /** Display points added around each drop-target marker's icon bounds for `hover` and `end` hit testing. Defaults to 0. */
   dropRadius?: number;
   onDrag?: (event: MapDragEvent) => void;
   onRef?: (ref: MapSurfaceMethods) => void;
@@ -174,6 +174,9 @@ function validatePreview(preview: NativeDragPreview) {
     throw new Error('Drag preview style must be simple or peel');
   }
   validateStroke(preview);
+  if (preview.highlightColor !== undefined && !/^#[\da-f]{6}([\da-f]{2})?$/i.test(preview.highlightColor)) {
+    throw new Error('highlightColor must be #RRGGBB or #RRGGBBAA');
+  }
   validateImage(preview.image);
   validateAnchor(preview.anchor);
   const offset = preview.offset;
