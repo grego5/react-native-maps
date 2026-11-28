@@ -9,9 +9,12 @@ const {
 } = require('@expo/config-plugins/build/utils/generateCode');
 
 const PACKAGE_NAME = require('./package.json').name;
-const POD_TAG = 'react-native-maps-google-pod';
-const IMPORT_TAG = 'react-native-maps-google-import';
-const INIT_TAG = 'react-native-maps-google-init';
+const POD_TAG = 'grego5-maps-google-pod';
+const IMPORT_TAG = 'grego5-maps-google-import';
+const INIT_TAG = 'grego5-maps-google-init';
+const LEGACY_POD_TAG = 'react-native-maps-google-pod';
+const LEGACY_IMPORT_TAG = 'react-native-maps-google-import';
+const LEGACY_INIT_TAG = 'react-native-maps-google-init';
 
 const MATCH_INIT =
   /\bsuper\.application\(\w+?, didFinishLaunchingWithOptions: \w+?\)/g;
@@ -39,12 +42,12 @@ function remove(src, tags) {
 
 const withGoogleMapsPod = (config, enabled) =>
   withPodfile(config, mod => {
-    const src = mod.modResults.contents;
+    const src = remove(mod.modResults.contents, [LEGACY_POD_TAG]);
     mod.modResults.contents = enabled
       ? merge(
           src,
           POD_TAG,
-          `  pod 'ReactNativeMaps/Google', :path => File.dirname(\`node --print "require.resolve('${PACKAGE_NAME}/package.json')"\`)`,
+          `  pod 'ReactNativeMaps/Google', :path => File.dirname(\`node --print "(() => { try { return require.resolve('${PACKAGE_NAME}/package.json'); } catch { return require.resolve('react-native-maps/package.json'); } })()"\`)`,
           /use_native_modules/,
           '#',
           'Podfile',
@@ -55,7 +58,7 @@ const withGoogleMapsPod = (config, enabled) =>
 
 const withGoogleMapsAppDelegate = (config, enabled) =>
   withAppDelegate(config, mod => {
-    const src = mod.modResults.contents;
+    const src = remove(mod.modResults.contents, [LEGACY_IMPORT_TAG, LEGACY_INIT_TAG]);
     if (!enabled) {
       mod.modResults.contents = remove(src, [IMPORT_TAG, INIT_TAG]);
       return mod;
@@ -89,11 +92,19 @@ const withGoogleMapsAppDelegate = (config, enabled) =>
   });
 
 module.exports = (config, props) => {
-  const apiKey = props?.iosGoogleMapsApiKey;
+  const explicitKey = props?.iosGoogleMapsApiKey;
+  const enabled = Boolean(explicitKey || props?.iosGoogleMaps);
   config = withInfoPlist(config, mod => {
-    if (apiKey) mod.modResults.GMSApiKey = apiKey;
+    if (!enabled) return mod;
+    const apiKey = explicitKey || process.env.GOOGLE_MAPS_IOS_API_KEY;
+    if (!apiKey) {
+      throw new Error(
+        `${PACKAGE_NAME}: GOOGLE_MAPS_IOS_API_KEY is not set (required when iosGoogleMaps is enabled).`,
+      );
+    }
+    mod.modResults.GMSApiKey = apiKey;
     return mod;
   });
-  config = withGoogleMapsPod(config, Boolean(apiKey));
-  return withGoogleMapsAppDelegate(config, Boolean(apiKey));
+  config = withGoogleMapsPod(config, enabled);
+  return withGoogleMapsAppDelegate(config, enabled);
 };

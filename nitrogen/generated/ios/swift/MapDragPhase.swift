@@ -19,8 +19,8 @@ public extension MapDragPhase {
     switch string {
       case "start":
         self = .start
-      case "move":
-        self = .move
+      case "rest":
+        self = .rest
       case "hover":
         self = .hover
       case "end":
@@ -39,8 +39,8 @@ public extension MapDragPhase {
     switch self {
       case .start:
         return "start"
-      case .move:
-        return "move"
+      case .rest:
+        return "rest"
       case .hover:
         return "hover"
       case .end:

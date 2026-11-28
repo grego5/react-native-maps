@@ -112,7 +112,7 @@ export interface MapPoiTap {
   coordinate: Coordinate;
 }
 
-export type MapDragPhase = 'start' | 'move' | 'hover' | 'end' | 'cancel';
+export type MapDragPhase = 'start' | 'rest' | 'hover' | 'end' | 'cancel';
 
 export interface MapDragEvent {
   phase: MapDragPhase;
@@ -209,6 +209,8 @@ export interface MapSurfaceProps extends HybridViewProps {
   pinDragPreview?: DragPreview;
   /** Display points added around each drop-target marker's icon bounds for `hover` and `end` hit testing. Defaults to 0. */
   dropRadius?: number;
+  /** Milliseconds the drag pointer must stay still before emitting a `rest` drag event. Zero or omitted disables `rest` events. */
+  dragRestMs?: number;
   /** Spreads overlapping markers into a compact native 3-row grid (4 pt margin) at the current zoom. Defaults to true. */
   clusterMarkers?: boolean;
   onDrag?: (event: MapDragEvent) => void;

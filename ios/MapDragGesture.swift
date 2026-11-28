@@ -101,6 +101,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private var active: Drag?
   private var cameraMoving = false
   private var pendingDraw: CADisplayLink?
+  private var pendingRest: DispatchWorkItem?
   private var restoreCameraGestures: (() -> Void)?
 
   var pinEnabled = false {
@@ -125,6 +126,11 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     }
   }
   var onDrag: ((MapDragEvent) -> Void)?
+  var dragRestMs: Double = 0 {
+    didSet {
+      if dragRestMs <= 0 { cancelRest() }
+    }
+  }
   var onTap: ((MapTap) -> Void)?
   var onCamera: ((MapCameraPhase) -> Void)?
   var onViewportChanged: (() -> Void)?
@@ -332,7 +338,10 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
       let startCoordinate = onDrag != nil ? presenter.unproject(point).mapCoordinate : nil
       drag.currentCoordinate = startCoordinate
       emit(drag, phase: .start, coordinate: startCoordinate)
-      if active === drag { updateHover(coordinate: startCoordinate) }
+      if active === drag {
+        updateHover(coordinate: startCoordinate)
+        if active === drag { scheduleRest(drag) }
+      }
     case .changed:
       guard gesture.numberOfTouches == 1 else { cancel(); return }
       guard let drag = active else { return }
@@ -341,15 +350,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
         drag.point = point
         drag.currentCoordinate = nil
         if let cord = drag.cord, !cord.move(to: point) { cancel(); return }
-        let coordinate = onDrag != nil ? presenter.unproject(point).mapCoordinate : nil
-        drag.currentCoordinate = coordinate
-        updateHover(coordinate: coordinate)
+        updateHover()
+        scheduleRest(drag)
         scheduleDraw()
-      }
-      if active === drag {
-        let coordinate = drag.currentCoordinate ?? (onDrag != nil ? presenter.unproject(drag.point).mapCoordinate : nil)
-        drag.currentCoordinate = coordinate
-        emit(drag, phase: .move, coordinate: coordinate)
       }
     case .ended:
       acceptedRouteIds = nil
@@ -371,7 +374,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     routeHits(routes: routes, near: point, forDrag: true, project: presenter.project) { route in
       guard let config = route.drag else { return false }
       if config.preview?.style == .peel { return true }
-      return config.anchorMarkerIds?.allSatisfy { markersById[$0] != nil } ?? (config.anchors != nil)
+      return config.anchorMarkerIds?.allSatisfy { self.markersById[$0] != nil } ?? (config.anchors != nil)
     }
   }
 
@@ -462,7 +465,27 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     return multi.map(\.id)
   }
 
+  private func scheduleRest(_ drag: Drag) {
+    cancelRest()
+    guard dragRestMs > 0, onDrag != nil, active === drag else { return }
+    let item = DispatchWorkItem { [weak self, weak drag] in
+      guard let self, let drag, self.active === drag, let presenter = self.presenter, self.onDrag != nil else { return }
+      self.pendingRest = nil
+      let coordinate = drag.currentCoordinate ?? presenter.unproject(drag.point).mapCoordinate
+      drag.currentCoordinate = coordinate
+      self.emit(drag, phase: .rest, coordinate: coordinate)
+    }
+    pendingRest = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + dragRestMs / 1000, execute: item)
+  }
+
+  private func cancelRest() {
+    pendingRest?.cancel()
+    pendingRest = nil
+  }
+
   private func finish(_ phase: MapDragPhase, match: DropTargets.Match) {
+    cancelRest()
     guard let drag = active else { return }
     active = nil
     pendingDraw?.invalidate()

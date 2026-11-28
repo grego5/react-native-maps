@@ -19,6 +19,7 @@
     "pinDragEnabled": true,
     "pinDragPreview": true,
     "dropRadius": true,
+    "dragRestMs": true,
     "clusterMarkers": true,
     "onDrag": true,
     "hybridRef": true

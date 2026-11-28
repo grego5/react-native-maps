@@ -34,6 +34,11 @@ internal class SurfaceDrag(
   private val emitTap: (MapTap) -> Unit,
 ) {
   var onDrag: ((MapDragEvent) -> Unit)? = null
+  var dragRestMs: Long = 0L
+    set(value) {
+      field = value
+      if (value <= 0L) cancelRest()
+    }
   var pinEnabled = false
     set(value) {
       field = value
@@ -139,6 +144,7 @@ internal class SurfaceDrag(
   /** Display points added around each eligible drop-target marker's icon bounds for hover and end hit testing. */
   var dropRadius = 0.0
   private var active: Drag? = null
+  private val restTask = Runnable { emitRest() }
   private var restingCover: RestingCover? = null
   private var coverStartNanos = 0L
   private var coverFrames = 0
@@ -192,15 +198,9 @@ internal class SurfaceDrag(
                 return true
               }
             }
-            val coordinate = if (onDrag != null) resolvePointCoordinate(drag) else null
-            updateHover(drag, coordinate)
+            updateHover(drag)
+            scheduleRest(drag)
             host.postInvalidateOnAnimation()
-          }
-          if (active === drag && onDrag != null) {
-            val coordinate = if (drag.coordinateValidForPoint) drag.currentCoordinate else resolvePointCoordinate(drag)
-            if (coordinate != null) {
-              dispatch(drag, MapDragPhase.MOVE, coordinate = coordinate, point = drag.point)
-            }
           }
         } else {
           val dx = event.x - origin.x
@@ -280,7 +280,30 @@ internal class SurfaceDrag(
     host.parent?.requestDisallowInterceptTouchEvent(true)
     host.invalidate()
     dispatch(drag, MapDragPhase.START, coordinate = startCoordinate, point = drag.point)
-    if (active === drag) updateHover(drag, startCoordinate)
+    if (active === drag) {
+      updateHover(drag, startCoordinate)
+      if (active === drag) scheduleRest(drag)
+    }
+  }
+
+  private fun scheduleRest(drag: Drag) {
+    cancelRest()
+    if (dragRestMs > 0L && onDrag != null && active === drag) {
+      main.postDelayed(restTask, dragRestMs)
+    }
+  }
+
+  private fun cancelRest() {
+    main.removeCallbacks(restTask)
+  }
+
+  private fun emitRest() {
+    val drag = active ?: return
+    if (onDrag == null) return
+    val coordinate = if (drag.coordinateValidForPoint) drag.currentCoordinate else resolvePointCoordinate(drag)
+    if (coordinate != null) {
+      dispatch(drag, MapDragPhase.REST, coordinate = coordinate, point = drag.point)
+    }
   }
 
   fun commitFeatures(
@@ -497,6 +520,7 @@ internal class SurfaceDrag(
 
   fun cancel() {
     main.removeCallbacks(start)
+    cancelRest()
     clearRestingCover()
     finish(MapDragPhase.CANCEL, DropTargets.EMPTY_MATCH)
   }
@@ -515,6 +539,7 @@ internal class SurfaceDrag(
     coordinate: Coordinate? = null,
     point: PointF? = null,
   ) {
+    cancelRest()
     val drag = active ?: return
     active = null
     if (drag.hoveredMarkerId != null) {

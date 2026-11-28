@@ -254,7 +254,7 @@ function MapDemo() {
     setPoiEvent(`${name} (${placeId ?? 'no placeId'})`);
   }, []);
   const onDrag = useCallback(({ phase, routeId, routeIds, targetId, markerIds }: MapDragEvent) => {
-    if (phase === 'move') return;
+    if (phase === 'rest') return;
     if (phase === 'hover') {
       setHoverTarget(targetId ? { targetId, markerIds } : null);
     } else if (phase === 'end' || phase === 'cancel') {

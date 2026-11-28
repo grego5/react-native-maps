@@ -30,7 +30,7 @@ namespace margelo::nitro::mapssession {
    */
   enum class MapDragPhase {
     START      SWIFT_NAME(start) = 0,
-    MOVE      SWIFT_NAME(move) = 1,
+    REST      SWIFT_NAME(rest) = 1,
     HOVER      SWIFT_NAME(hover) = 2,
     END      SWIFT_NAME(end) = 3,
     CANCEL      SWIFT_NAME(cancel) = 4,
@@ -47,7 +47,7 @@ namespace margelo::nitro {
       std::string unionValue = JSIConverter<std::string>::fromJSI(runtime, arg);
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("start"): return margelo::nitro::mapssession::MapDragPhase::START;
-        case hashString("move"): return margelo::nitro::mapssession::MapDragPhase::MOVE;
+        case hashString("rest"): return margelo::nitro::mapssession::MapDragPhase::REST;
         case hashString("hover"): return margelo::nitro::mapssession::MapDragPhase::HOVER;
         case hashString("end"): return margelo::nitro::mapssession::MapDragPhase::END;
         case hashString("cancel"): return margelo::nitro::mapssession::MapDragPhase::CANCEL;
@@ -58,7 +58,7 @@ namespace margelo::nitro {
     static inline jsi::Value toJSI(jsi::Runtime& runtime, margelo::nitro::mapssession::MapDragPhase arg) {
       switch (arg) {
         case margelo::nitro::mapssession::MapDragPhase::START: return JSIConverter<std::string>::toJSI(runtime, "start");
-        case margelo::nitro::mapssession::MapDragPhase::MOVE: return JSIConverter<std::string>::toJSI(runtime, "move");
+        case margelo::nitro::mapssession::MapDragPhase::REST: return JSIConverter<std::string>::toJSI(runtime, "rest");
         case margelo::nitro::mapssession::MapDragPhase::HOVER: return JSIConverter<std::string>::toJSI(runtime, "hover");
         case margelo::nitro::mapssession::MapDragPhase::END: return JSIConverter<std::string>::toJSI(runtime, "end");
         case margelo::nitro::mapssession::MapDragPhase::CANCEL: return JSIConverter<std::string>::toJSI(runtime, "cancel");
@@ -74,7 +74,7 @@ namespace margelo::nitro {
       std::string unionValue = JSIConverter<std::string>::fromJSI(runtime, value);
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("start"):
-        case hashString("move"):
+        case hashString("rest"):
         case hashString("hover"):
         case hashString("end"):
         case hashString("cancel"):

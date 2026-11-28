@@ -45,9 +45,9 @@ namespace margelo::nitro::mapssession {
         case MapDragPhase::START:
           static const auto fieldSTART = clazz->getStaticField<JMapDragPhase>("START");
           return clazz->getStaticFieldValue(fieldSTART);
-        case MapDragPhase::MOVE:
-          static const auto fieldMOVE = clazz->getStaticField<JMapDragPhase>("MOVE");
-          return clazz->getStaticFieldValue(fieldMOVE);
+        case MapDragPhase::REST:
+          static const auto fieldREST = clazz->getStaticField<JMapDragPhase>("REST");
+          return clazz->getStaticFieldValue(fieldREST);
         case MapDragPhase::HOVER:
           static const auto fieldHOVER = clazz->getStaticField<JMapDragPhase>("HOVER");
           return clazz->getStaticFieldValue(fieldHOVER);

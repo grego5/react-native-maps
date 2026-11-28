@@ -76,6 +76,8 @@ export type MapSurfaceProps = Omit<ViewProps, 'children'> & MapOptions & {
   pinDragPreview?: DragPreview;
   /** Display points added around each drop-target marker's icon bounds for `hover` and `end` hit testing. Defaults to 0. */
   dropRadius?: number;
+  /** Milliseconds the drag pointer must stay still before emitting a `rest` drag event. Zero or omitted disables `rest` events. */
+  dragRestMs?: number;
   /** Spreads overlapping markers into a compact native 3-row grid (4 pt margin) at the current zoom. Defaults to true. */
   clusterMarkers?: boolean;
   onDrag?: (event: MapDragEvent) => void;
@@ -95,10 +97,13 @@ const EMPTY_ROUTES: NativeMapRoute[] = Object.freeze([]) as unknown as NativeMap
  * stable (memoized arrays) to avoid native work; event handlers are stabilized internally.
  */
 export function MapSurface({
-  markers, routes, initialCamera, initialFit, onCameraMove, onReady, onRendered, onTap, onPoiTap, onCalloutClose, onDrag, onRef, pinDragPreview,
+  markers, routes, initialCamera, initialFit, dragRestMs, onCameraMove, onReady, onRendered, onTap, onPoiTap, onCalloutClose, onDrag, onRef, pinDragPreview,
   mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors,
   ...viewProps
 }: MapSurfaceProps) {
+  if (dragRestMs !== undefined && (!Number.isFinite(dragRestMs) || dragRestMs < 0)) {
+    throw new Error('dragRestMs must be finite and nonnegative');
+  }
   const options = useMemo<MapOptions>(
     () => ({ mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors }),
     [mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors],
@@ -133,6 +138,7 @@ export function MapSurface({
       options={options}
       initialCamera={nativeInitialCamera}
       initialFit={nativeInitialFit}
+      dragRestMs={dragRestMs}
       onCameraMove={onCameraMove ? nativeCallbacks.onCameraMove : undefined}
       onReady={onReady ? nativeCallbacks.onReady : undefined}
       onRendered={onRendered ? nativeCallbacks.onRendered : undefined}

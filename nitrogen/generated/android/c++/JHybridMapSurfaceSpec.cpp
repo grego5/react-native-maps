@@ -372,6 +372,15 @@ namespace margelo::nitro::mapssession {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* dropRadius */)>("setDropRadius");
     method(_javaPart, dropRadius.has_value() ? jni::JDouble::valueOf(dropRadius.value()) : nullptr);
   }
+  std::optional<double> JHybridMapSurfaceSpec::getDragRestMs() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JDouble>()>("getDragRestMs");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional(__result->value()) : std::nullopt;
+  }
+  void JHybridMapSurfaceSpec::setDragRestMs(std::optional<double> dragRestMs) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JDouble> /* dragRestMs */)>("setDragRestMs");
+    method(_javaPart, dragRestMs.has_value() ? jni::JDouble::valueOf(dragRestMs.value()) : nullptr);
+  }
   std::optional<bool> JHybridMapSurfaceSpec::getClusterMarkers() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JBoolean>()>("getClusterMarkers");
     auto __result = method(_javaPart);

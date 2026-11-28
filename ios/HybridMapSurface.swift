@@ -36,6 +36,10 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
 
   private final class LayoutState {
     var baseCoordinate: Coordinate
+    var anchor: CGPoint
+    var zIndex: Double
+    var inputIndex: Int
+    var imageKey: MarkerImages.Key?
     var dropTarget: Bool
     var currentDx: Double = 0
     var currentDy: Double = 0
@@ -46,8 +50,19 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     var animStartTime: CFTimeInterval = 0
     var animating = false
 
-    init(baseCoordinate: Coordinate, dropTarget: Bool) {
+    init(
+      baseCoordinate: Coordinate,
+      anchor: CGPoint,
+      zIndex: Double,
+      inputIndex: Int,
+      imageKey: MarkerImages.Key?,
+      dropTarget: Bool
+    ) {
       self.baseCoordinate = baseCoordinate
+      self.anchor = anchor
+      self.zIndex = zIndex
+      self.inputIndex = inputIndex
+      self.imageKey = imageKey
       self.dropTarget = dropTarget
     }
   }
@@ -96,6 +111,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   var pinDragEnabled: Bool?
   var pinDragPreview: DragPreview?
   var dropRadius: Double?
+  var dragRestMs: Double?
   var clusterMarkers: Bool? {
     didSet {
       if clusterMarkers != oldValue { layoutDirty = true }
@@ -190,6 +206,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     drag?.pinEnabled = pinDragEnabled == true
     drag?.pinPreview = pinDragPreview
     drag?.dropRadius = nextDropRadius
+    drag?.dragRestMs = max(0, dragRestMs ?? 0)
     presenter?.setPOITapsEnabled(onPoiTap != nil)
     let didInitialCamera = applyInitialCamera()
     if let presenter {
@@ -201,16 +218,18 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
       let hadMarkersChange = markersDirty
       let hadRoutesChange = routesDirty
       let hadLayoutChange = layoutDirty
+      var markersLayoutChanged = false
       if hadMarkersChange {
         markersDirty = false
         presenter.applyMarkers(markers)
-        syncLayoutStates()
+        markersLayoutChanged = syncLayoutStates()
       }
       if hadRoutesChange {
         routesDirty = false
         presenter.applyRoutes(routes)
       }
-      if hadMarkersChange || hadLayoutChange || didInitialCamera {
+      let needsLayout = markersLayoutChanged || hadLayoutChange || didInitialCamera
+      if needsLayout {
         cancelScheduledMarkerRefresh()
         updateMarkerLayout(presenter: presenter, animate: !initialMount && !didInitialCamera, notifyDrag: false)
       }
@@ -218,7 +237,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
         drag?.commitFeatures(
           markers: hadMarkersChange ? markers : nil,
           routes: hadRoutesChange ? routes : nil,
-          geometryChanged: hadLayoutChange || didInitialCamera,
+          geometryChanged: needsLayout,
           radiusChanged: radiusChanged
         )
       } else if hadLayoutChange || didInitialCamera {
@@ -231,27 +250,62 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     signalReady()
   }
 
-  private func syncLayoutStates() {
+  private func syncLayoutStates() -> Bool {
     if markers.isEmpty {
+      let hadAny = !layoutStates.isEmpty
       layoutStates.removeAll()
       stopLayoutAnimation()
-      return
+      return hadAny
     }
+    var layoutAffected = false
     var seen = Set<String>(minimumCapacity: markers.count)
-    for marker in markers {
+    for (index, marker) in markers.enumerated() {
       seen.insert(marker.id)
+      let anchor = marker.anchorPoint
+      let zIndex = marker.zIndex ?? 0
+      let imageKey = marker.image.map(MarkerImages.Key.init)
       if let state = layoutStates[marker.id] {
-        state.baseCoordinate = marker.coordinate
+        if state.baseCoordinate.latitude != marker.coordinate.latitude ||
+            state.baseCoordinate.longitude != marker.coordinate.longitude {
+          state.baseCoordinate = marker.coordinate
+          layoutAffected = true
+        }
+        if state.anchor != anchor {
+          state.anchor = anchor
+          layoutAffected = true
+        }
+        if state.zIndex != zIndex {
+          state.zIndex = zIndex
+          layoutAffected = true
+        }
+        if state.inputIndex != index {
+          state.inputIndex = index
+          layoutAffected = true
+        }
+        if state.imageKey != imageKey {
+          state.imageKey = imageKey
+          layoutAffected = true
+        }
         state.dropTarget = marker.dropTarget == true
       } else {
-        layoutStates[marker.id] = LayoutState(baseCoordinate: marker.coordinate, dropTarget: marker.dropTarget == true)
+        layoutStates[marker.id] = LayoutState(
+          baseCoordinate: marker.coordinate,
+          anchor: anchor,
+          zIndex: zIndex,
+          inputIndex: index,
+          imageKey: imageKey,
+          dropTarget: marker.dropTarget == true
+        )
+        layoutAffected = true
       }
     }
     if layoutStates.count > seen.count {
+      layoutAffected = true
       for id in layoutStates.keys where !seen.contains(id) {
         layoutStates.removeValue(forKey: id)
       }
     }
+    return layoutAffected
   }
 
   private func scheduleMarkerRefresh() {
@@ -370,7 +424,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
         let px: Double
         let py: Double
         if flatNorthUp {
-          let offset = CameraMath.pointOffset(origin: center, target: marker.coordinate, zoom: zoom)
+          let offset = CameraMath.pointOffset(from: center, to: marker.coordinate, zoom: zoom)
           px = offset.x
           py = offset.y
         } else {

@@ -129,6 +129,11 @@ void JHybridMapSurfaceStateUpdater::updateViewProps(jni::alias_ref<jni::JClass> 
     hybridView->setDropRadius(newProps->dropRadius.get());
   }
   if (oldProps == nullptr
+        ? newProps->dragRestMs.isProvided()
+        : !newProps->dragRestMs.hasSameValue(oldProps->dragRestMs)) {
+    hybridView->setDragRestMs(newProps->dragRestMs.get());
+  }
+  if (oldProps == nullptr
         ? newProps->clusterMarkers.isProvided()
         : !newProps->clusterMarkers.hasSameValue(oldProps->clusterMarkers)) {
     hybridView->setClusterMarkers(newProps->clusterMarkers.get());

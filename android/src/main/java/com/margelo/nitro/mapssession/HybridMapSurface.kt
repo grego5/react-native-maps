@@ -70,6 +70,8 @@ class HybridMapSurface @JvmOverloads constructor(
     var displayedPosition: LatLng,
     var anchor: MapPoint,
     var dropTarget: Boolean = false,
+    var zIndex: Double = 0.0,
+    var inputIndex: Int = 0,
     var iconRequest: IconRequest? = null,
     var bitmap: Bitmap? = null,
     var hoverIconRequest: IconRequest? = null,
@@ -131,6 +133,7 @@ class HybridMapSurface @JvmOverloads constructor(
   override var pinDragEnabled: Boolean? = null
   override var pinDragPreview: DragPreview? = null
   override var dropRadius: Double? = null
+  override var dragRestMs: Double? = null
   override var clusterMarkers: Boolean? = null
     set(value) {
       if (field != value) {
@@ -162,6 +165,7 @@ class HybridMapSurface @JvmOverloads constructor(
     host?.drag?.pinEnabled = pinDragEnabled == true
     host?.drag?.pinPreview = pinDragPreview
     host?.drag?.dropRadius = nextDropRadius
+    host?.drag?.dragRestMs = (dragRestMs ?: 0.0).coerceAtLeast(0.0).toLong()
     ensureMap()
     applyFeatures(radiusChanged = radiusChanged)
   }
@@ -328,9 +332,10 @@ class HybridMapSurface @JvmOverloads constructor(
     val hadRoutesChange = routesDirty
     val hadLayoutChange = layoutDirty
     val initialMount = markerRecords.isEmpty()
-    applyMarkers(liveMap, context)
+    val markersLayoutChanged = applyMarkers(liveMap, context)
     applyRoutes(liveMap, context)
-    if (hadMarkersChange || hadLayoutChange) {
+    val needsLayout = markersLayoutChanged || hadLayoutChange
+    if (needsLayout) {
       cancelScheduledIconRefresh()
       updateMarkerLayout(liveMap, animate = !initialMount, notifyDrag = false)
     }
@@ -338,7 +343,7 @@ class HybridMapSurface @JvmOverloads constructor(
       host?.drag?.commitFeatures(
         markers = if (hadMarkersChange) markers.asList() else null,
         routes = if (hadRoutesChange) appliedRoutes else null,
-        geometryChanged = hadLayoutChange,
+        geometryChanged = needsLayout,
         radiusChanged = radiusChanged,
       )
     } else if (hadLayoutChange) {
@@ -367,14 +372,15 @@ class HybridMapSurface @JvmOverloads constructor(
     }
   }
 
-  private fun applyMarkers(liveMap: GoogleMap, context: Context) {
-    if (!markersDirty) return
+  private fun applyMarkers(liveMap: GoogleMap, context: Context): Boolean {
+    if (!markersDirty) return false
     markersDirty = false
+    var layoutAffected = false
+    val inputIndices = HashMap<String, Int>(markers.size)
+    for (i in markers.indices) inputIndices[markers[i].id] = i
     if (markerRecords.isNotEmpty()) {
-      val markerIds = HashSet<String>(markers.size)
-      for (marker in markers) markerIds.add(marker.id)
-      markerRecords.entries.removeAll { (id, record) ->
-        if (id in markerIds) false else {
+      val removed = markerRecords.entries.removeAll { (id, record) ->
+        if (id in inputIndices) false else {
           if (hoveredMarkerId == id) {
             hoveredMarkerId = null
             hoverFallbackBitmap = null
@@ -384,6 +390,7 @@ class HybridMapSurface @JvmOverloads constructor(
           true
         }
       }
+      if (removed) layoutAffected = true
     }
     // Ranks keep equal zIndex values in input order, which the SDK does not guarantee for equal floats.
     val ordered = markersInOrder(markers)
@@ -393,12 +400,16 @@ class HybridMapSurface @JvmOverloads constructor(
         val marker = ordered[rank]
         val position = marker.coordinate.toLatLng()
         val anchor = marker.anchor ?: DEFAULT_ANCHOR
-        val record = markerRecords[marker.id] ?: liveMap.addMarker(
+        val zIndex = marker.zIndex ?: 0.0
+        val inputIndex = inputIndices[marker.id] ?: rank
+        val existing = markerRecords[marker.id]
+        val record = existing ?: liveMap.addMarker(
           MarkerOptions().position(position).title(marker.title).snippet(marker.description),
         )?.let { handle ->
           handle.tag = marker.id
           handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-          MarkerRecord(handle, marker.coordinate, position, position, anchor, marker.dropTarget == true)
+          layoutAffected = true
+          MarkerRecord(handle, marker.coordinate, position, position, anchor, marker.dropTarget == true, zIndex, inputIndex)
             .also { markerRecords[marker.id] = it }
         } ?: continue
         record.dropTarget = marker.dropTarget == true
@@ -406,6 +417,7 @@ class HybridMapSurface @JvmOverloads constructor(
         if (record.basePosition != position) {
           record.baseCoordinate = marker.coordinate
           record.basePosition = position
+          layoutAffected = true
           if (record.currentDx == 0.0 && record.currentDy == 0.0 && !record.animating) {
             record.displayedPosition = position
             native.position = position
@@ -416,14 +428,24 @@ class HybridMapSurface @JvmOverloads constructor(
         if (record.anchor != anchor) {
           record.anchor = anchor
           native.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
+          layoutAffected = true
+        }
+        if (record.zIndex != zIndex) {
+          record.zIndex = zIndex
+          layoutAffected = true
+        }
+        if (record.inputIndex != inputIndex) {
+          record.inputIndex = inputIndex
+          layoutAffected = true
         }
         if (native.zIndex != rank.toFloat()) native.zIndex = rank.toFloat()
-        updateMarkerIcon(context, marker.id, record, marker.image)
+        if (updateMarkerIcon(context, marker.id, record, marker.image)) layoutAffected = true
         updateMarkerHoverIcon(context, marker.id, record, marker.hoverImage)
       }
     } finally {
       applyingMarkers = false
     }
+    return layoutAffected
   }
 
   private fun applyRoutes(liveMap: GoogleMap, context: Context) {
@@ -736,13 +758,13 @@ class HybridMapSurface @JvmOverloads constructor(
       if (index % 2 == 0) Dash(pixels) else Gap(pixels)
     }
 
-  private fun updateMarkerIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
-    if (record.iconRequest?.source == source) return
+  private fun updateMarkerIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?): Boolean {
+    if (record.iconRequest?.source == source) return false
     record.bitmap = null
     applyMarkerIcon(id, record)
     if (source == null) {
       record.iconRequest = null
-      return
+      return true
     }
     val request = IconRequest(source)
     record.iconRequest = request
@@ -756,6 +778,7 @@ class HybridMapSurface @JvmOverloads constructor(
       current.applyMarkerIcon(id, live)
       if (!current.applyingMarkers) current.scheduleIconRefresh()
     }
+    return true
   }
 
   private fun updateMarkerHoverIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {

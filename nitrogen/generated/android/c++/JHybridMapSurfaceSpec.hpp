@@ -80,6 +80,8 @@ namespace margelo::nitro::mapssession {
     void setPinDragPreview(const std::optional<DragPreview>& pinDragPreview) override;
     std::optional<double> getDropRadius() override;
     void setDropRadius(std::optional<double> dropRadius) override;
+    std::optional<double> getDragRestMs() override;
+    void setDragRestMs(std::optional<double> dragRestMs) override;
     std::optional<bool> getClusterMarkers() override;
     void setClusterMarkers(std::optional<bool> clusterMarkers) override;
     std::optional<std::function<void(const MapDragEvent& /* event */)>> getOnDrag() override;
