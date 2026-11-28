@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Image, type ImageRequireSource, type ViewProps } from 'react-native';
 import { callback, getHostComponent } from 'react-native-nitro-modules';
 import viewConfig from '../nitrogen/generated/shared/json/MapSurfaceConfig.json';
@@ -81,8 +81,8 @@ const EMPTY_MARKERS: NativeMapMarker[] = Object.freeze([]) as unknown as NativeM
 const EMPTY_ROUTES: NativeMapRoute[] = Object.freeze([]) as unknown as NativeMapRoute[];
 
 /**
- * Each prop crosses into native code only when its identity changes. Keep `markers`, `routes`,
- * and event handlers stable (memoized arrays, `useCallback`) to avoid native work.
+ * Each prop crosses into native code only when its identity changes. Keep `markers` and `routes`
+ * stable (memoized arrays) to avoid native work; event handlers are stabilized internally.
  */
 export function MapSurface({
   markers, routes, initialCamera, initialFit, onCameraMove, onReady, onRendered, onTap, onPoiTap, onDrag, onRef, pinDragPreview,
@@ -101,13 +101,19 @@ export function MapSurface({
   );
   const nativeInitialCamera = useMemo(() => initialCamera && validateCamera(initialCamera), [initialCamera]);
   const nativeInitialFit = useMemo(() => initialFit && validateInitialFit(initialFit), [initialFit]);
-  const nativeOnCameraMove = useMemo(() => onCameraMove && callback(onCameraMove), [onCameraMove]);
-  const nativeOnReady = useMemo(() => onReady && callback(onReady), [onReady]);
-  const nativeOnRendered = useMemo(() => onRendered && callback(onRendered), [onRendered]);
-  const nativeOnTap = useMemo(() => onTap && callback(onTap), [onTap]);
-  const nativeOnPoiTap = useMemo(() => onPoiTap && callback(onPoiTap), [onPoiTap]);
-  const nativeOnDrag = useMemo(() => onDrag && callback(onDrag), [onDrag]);
-  const nativeRef = useMemo(() => onRef && callback(onRef), [onRef]);
+  const callbacks = useRef({ onCameraMove, onReady, onRendered, onTap, onPoiTap, onDrag, onRef });
+  useLayoutEffect(() => {
+    callbacks.current = { onCameraMove, onReady, onRendered, onTap, onPoiTap, onDrag, onRef };
+  });
+  const [nativeCallbacks] = useState(() => ({
+    onCameraMove: callback((event: MapCameraEvent) => callbacks.current.onCameraMove?.(event)),
+    onReady: callback(() => callbacks.current.onReady?.()),
+    onRendered: callback(() => callbacks.current.onRendered?.()),
+    onTap: callback((event: MapTap) => callbacks.current.onTap?.(event)),
+    onPoiTap: callback((event: MapPoiTap) => callbacks.current.onPoiTap?.(event)),
+    onDrag: callback((event: MapDragEvent) => callbacks.current.onDrag?.(event)),
+    onRef: callback((ref: MapSurfaceMethods) => callbacks.current.onRef?.(ref)),
+  }));
   return (
     <NativeMapSurface
       {...viewProps}
@@ -116,14 +122,14 @@ export function MapSurface({
       options={options}
       initialCamera={nativeInitialCamera}
       initialFit={nativeInitialFit}
-      onCameraMove={nativeOnCameraMove}
-      onReady={nativeOnReady}
-      onRendered={nativeOnRendered}
-      onTap={nativeOnTap}
-      onPoiTap={nativeOnPoiTap}
-      onDrag={nativeOnDrag}
+      onCameraMove={onCameraMove ? nativeCallbacks.onCameraMove : undefined}
+      onReady={onReady ? nativeCallbacks.onReady : undefined}
+      onRendered={onRendered ? nativeCallbacks.onRendered : undefined}
+      onTap={onTap ? nativeCallbacks.onTap : undefined}
+      onPoiTap={onPoiTap ? nativeCallbacks.onPoiTap : undefined}
+      onDrag={onDrag ? nativeCallbacks.onDrag : undefined}
       pinDragPreview={nativePinDragPreview}
-      hybridRef={nativeRef}
+      hybridRef={onRef ? nativeCallbacks.onRef : undefined}
     />
   );
 }
