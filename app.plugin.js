@@ -8,6 +8,7 @@ const {
   removeContents,
 } = require('@expo/config-plugins/build/utils/generateCode');
 
+const PACKAGE_NAME = require('./package.json').name;
 const POD_TAG = 'react-native-maps-google-pod';
 const IMPORT_TAG = 'react-native-maps-google-import';
 const INIT_TAG = 'react-native-maps-google-init';
@@ -43,7 +44,7 @@ const withGoogleMapsPod = (config, enabled) =>
       ? merge(
           src,
           POD_TAG,
-          "  pod 'ReactNativeMaps/Google', :path => File.dirname(`node --print \"require.resolve('react-native-maps/package.json')\"`)",
+          `  pod 'ReactNativeMaps/Google', :path => File.dirname(\`node --print "require.resolve('${PACKAGE_NAME}/package.json')"\`)`,
           /use_native_modules/,
           '#',
           'Podfile',

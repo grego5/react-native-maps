@@ -21,6 +21,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   private var markerStates = [String: MarkerState]()
   private var hoveredMarkerId: String?
   private var hoverFallbackImage: UIImage?
+  private var openCalloutMarkerId: String?
   private let defaultPinImage = GMSMarker.markerImage(with: nil)
   private var lines = [String: GMSPolyline]()
   private var routeSpecsById = [String: MapRoute]()
@@ -34,6 +35,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   var onRendered: (() -> Void)?
   var onSDKTap: ((CLLocationCoordinate2D, CLLocationCoordinate2D, String?) -> Void)?
   var onPOITap: ((MapPoiTap) -> Void)?
+  var onCalloutClose: ((String) -> Void)?
   var onMarkerImageLoaded: (() -> Void)?
   var onCamera: ((MapCameraPhase) -> Void)?
   var onCameraFrame: (() -> Void)?
@@ -57,6 +59,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
           hoveredMarkerId = nil
           hoverFallbackImage = nil
         }
+        if openCalloutMarkerId == id { notifyCalloutClosed(id) }
         markers.removeValue(forKey: id)?.map = nil
       }
     }
@@ -247,6 +250,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     markerStates.removeAll()
     hoveredMarkerId = nil
     hoverFallbackImage = nil
+    openCalloutMarkerId = nil
     lines.removeAll()
     routeSpecsById.removeAll()
     dashedRoutes.removeAll()
@@ -313,24 +317,52 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     onPOITap?(MapPoiTap(placeId: placeID, name: name, coordinate: location.mapCoordinate))
   }
 
-  /// Returning true stops the SDK's camera move, so the selection that opens the info window happens here.
+  private func notifyCalloutClosed(_ id: String) {
+    guard openCalloutMarkerId == id else { return }
+    openCalloutMarkerId = nil
+    onCalloutClose?(id)
+  }
+
+  /// Returning true stops the SDK's camera move, so the selection that opens or toggles the info window happens here.
   func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
     let id = marker.userData as? String
     let state = id.flatMap { markerStates[$0] }
     let coordinate = state?.baseCoordinate ?? marker.position
     let pointCoordinate = state?.displayedCoordinate ?? marker.position
     onSDKTap?(coordinate, pointCoordinate, id)
-    map.selectedMarker = marker.title == nil ? nil : marker
+    if marker.title != nil {
+      if map.selectedMarker === marker {
+        map.selectedMarker = nil
+        if let id { notifyCalloutClosed(id) }
+      } else {
+        if let previous = openCalloutMarkerId, previous != id { notifyCalloutClosed(previous) }
+        openCalloutMarkerId = id
+        map.selectedMarker = marker
+      }
+    } else {
+      if let previous = openCalloutMarkerId { notifyCalloutClosed(previous) }
+      map.selectedMarker = nil
+    }
     return true
+  }
+
+  func mapView(_ mapView: GMSMapView, didCloseInfoWindowOf marker: GMSMarker) {
+    if let id = marker.userData as? String {
+      notifyCalloutClosed(id)
+    }
   }
 
   func showCallout(_ id: String) throws {
     guard let marker = markers[id] else { throw MapSurfaceError.unknownMarker }
+    if let previous = openCalloutMarkerId, previous != id { notifyCalloutClosed(previous) }
+    openCalloutMarkerId = id
     map.selectedMarker = marker
   }
 
   func hideCallout() {
+    let openId = openCalloutMarkerId
     map.selectedMarker = nil
+    if let openId { notifyCalloutClosed(openId) }
   }
 
   func apply(_ options: MapOptions?) {
@@ -386,6 +418,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     onRendered = nil
     onSDKTap = nil
     onPOITap = nil
+    onCalloutClose = nil
     onMarkerImageLoaded = nil
     onCamera = nil
     onCameraFrame = nil

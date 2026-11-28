@@ -20,6 +20,7 @@
 #include "JFunc_void.hpp"
 #include "JFunc_void_MapTap.hpp"
 #include "JFunc_void_MapPoiTap.hpp"
+#include "JFunc_void_std__string.hpp"
 #include "JFunc_void_MapDragEvent.hpp"
 #include "views/JHybridMapSurfaceStateUpdater.hpp"
 #include <NitroModules/DefaultConstructableObject.hpp>
@@ -51,6 +52,7 @@ void registerAllNatives() {
   margelo::nitro::mapssession::JFunc_void_cxx::registerNatives();
   margelo::nitro::mapssession::JFunc_void_MapTap_cxx::registerNatives();
   margelo::nitro::mapssession::JFunc_void_MapPoiTap_cxx::registerNatives();
+  margelo::nitro::mapssession::JFunc_void_std__string_cxx::registerNatives();
   margelo::nitro::mapssession::JFunc_void_MapDragEvent_cxx::registerNatives();
   margelo::nitro::mapssession::views::JHybridMapSurfaceStateUpdater::registerNatives();
 

@@ -46,9 +46,12 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   var onRendered: (() -> Void)?
   var onSDKTap: ((CLLocationCoordinate2D, CLLocationCoordinate2D, String?) -> Void)?
   var onPOITap: ((MapPoiTap) -> Void)?
+  var onCalloutClose: ((String) -> Void)?
   var onMarkerImageLoaded: (() -> Void)?
 
   private var poiSelectedAt: CFTimeInterval?
+  private var openCalloutMarkerId: String?
+  private var calloutOpenedAt: CFTimeInterval = 0
   private var hoveredMarkerId: String?
   private var hoverFallbackImage: UIImage?
   private var applyingMarkers = false
@@ -72,6 +75,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
           hoveredMarkerId = nil
           hoverFallbackImage = nil
         }
+        if openCalloutMarkerId == id { notifyCalloutClosed(id) }
         if let removed = markers.removeValue(forKey: id) { map.removeAnnotation(removed) }
       }
     }
@@ -308,6 +312,8 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     markerOrder.removeAll()
     hoveredMarkerId = nil
     hoverFallbackImage = nil
+    openCalloutMarkerId = nil
+    calloutOpenedAt = 0
     lines.removeAll()
     routeSpecsById.removeAll()
     orderedRouteSpecs.removeAll()
@@ -401,15 +407,35 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     }
   }
 
+  private func notifyCalloutClosed(_ id: String) {
+    guard openCalloutMarkerId == id else { return }
+    openCalloutMarkerId = nil
+    calloutOpenedAt = 0
+    onCalloutClose?(id)
+  }
+
+  func toggleCalloutIfOpen(_ id: String) {
+    guard openCalloutMarkerId == id,
+          CACurrentMediaTime() - calloutOpenedAt > 0.15,
+          let marker = markers[id] else { return }
+    map.deselectAnnotation(marker, animated: true)
+    notifyCalloutClosed(id)
+  }
+
   func showCallout(_ id: String) throws {
     guard let marker = markers[id] else { throw MapSurfaceError.unknownMarker }
+    if let previous = openCalloutMarkerId, previous != id { notifyCalloutClosed(previous) }
+    openCalloutMarkerId = id
+    calloutOpenedAt = 0
     map.selectAnnotation(marker, animated: true)
   }
 
   func hideCallout() {
+    let openId = openCalloutMarkerId
     for annotation in map.selectedAnnotations where annotation is Annotation {
       map.deselectAnnotation(annotation, animated: true)
     }
+    if let openId { notifyCalloutClosed(openId) }
   }
 
   func setPOITapsEnabled(_ enabled: Bool) {
@@ -424,6 +450,12 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   }
 
   func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation) {
+    if let marker = annotation as? Annotation {
+      if let previous = openCalloutMarkerId, previous != marker.id { notifyCalloutClosed(previous) }
+      openCalloutMarkerId = marker.id
+      calloutOpenedAt = CACurrentMediaTime()
+      return
+    }
     guard let feature = annotation as? MKMapFeatureAnnotation else { return }
     // Deselect at once so the default POI card does not stay open.
     mapView.deselectAnnotation(feature, animated: false)
@@ -439,6 +471,12 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
         guard let self, !self.closed else { return }
         self.onPOITap?(MapPoiTap(placeId: item?.identifier?.rawValue, name: name, coordinate: coordinate))
       }
+    }
+  }
+
+  func mapView(_ mapView: MKMapView, didDeselect annotation: any MKAnnotation) {
+    if let marker = annotation as? Annotation {
+      notifyCalloutClosed(marker.id)
     }
   }
 
@@ -523,6 +561,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     onRendered = nil
     onSDKTap = nil
     onPOITap = nil
+    onCalloutClose = nil
     onMarkerImageLoaded = nil
     onCamera = nil
     onCameraFrame = nil

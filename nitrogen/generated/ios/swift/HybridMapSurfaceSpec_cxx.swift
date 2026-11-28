@@ -183,12 +183,12 @@ open class HybridMapSurfaceSpec_cxx {
     }
   }
   
-  public final var initialCamera: bridge.std__optional_MapCamera_ {
+  public final var initialCamera: bridge.std__optional_InitialCamera_ {
     @inline(__always)
     get {
-      return { () -> bridge.std__optional_MapCamera_ in
+      return { () -> bridge.std__optional_InitialCamera_ in
         if let __unwrappedValue = self.__implementation.initialCamera {
-          return bridge.create_std__optional_MapCamera_(__unwrappedValue)
+          return bridge.create_std__optional_InitialCamera_(__unwrappedValue)
         } else {
           return .init()
         }
@@ -368,6 +368,38 @@ open class HybridMapSurfaceSpec_cxx {
             let __wrappedFunction = bridge.wrap_Func_void_MapPoiTap(__unwrapped)
             return { (__event: MapPoiTap) -> Void in
               __wrappedFunction.call(__event)
+            }
+          }()
+        } else {
+          return nil
+        }
+      }()
+    }
+  }
+  
+  public final var onCalloutClose: bridge.std__optional_std__function_void_const_std__string_____markerId______ {
+    @inline(__always)
+    get {
+      return { () -> bridge.std__optional_std__function_void_const_std__string_____markerId______ in
+        if let __unwrappedValue = self.__implementation.onCalloutClose {
+          return bridge.create_std__optional_std__function_void_const_std__string_____markerId______({ () -> bridge.Func_void_std__string in
+            let __closureWrapper = Func_void_std__string(__unwrappedValue)
+            return bridge.create_Func_void_std__string(__closureWrapper.toUnsafe())
+          }())
+        } else {
+          return .init()
+        }
+      }()
+    }
+    @inline(__always)
+    set {
+      self.__implementation.onCalloutClose = { () -> ((_ markerId: String) -> Void)? in
+        if bridge.has_value_std__optional_std__function_void_const_std__string_____markerId______(newValue) {
+          let __unwrapped = bridge.get_std__optional_std__function_void_const_std__string_____markerId______(newValue)
+          return { () -> (String) -> Void in
+            let __wrappedFunction = bridge.wrap_Func_void_std__string(__unwrapped)
+            return { (__markerId: String) -> Void in
+              __wrappedFunction.call(std.string(__markerId))
             }
           }()
         } else {

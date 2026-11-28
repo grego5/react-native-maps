@@ -36,6 +36,8 @@ namespace margelo::nitro::mapssession {
       prototype.registerHybridSetter("onTap", &HybridMapSurfaceSpec::setOnTap);
       prototype.registerHybridGetter("onPoiTap", &HybridMapSurfaceSpec::getOnPoiTap);
       prototype.registerHybridSetter("onPoiTap", &HybridMapSurfaceSpec::setOnPoiTap);
+      prototype.registerHybridGetter("onCalloutClose", &HybridMapSurfaceSpec::getOnCalloutClose);
+      prototype.registerHybridSetter("onCalloutClose", &HybridMapSurfaceSpec::setOnCalloutClose);
       prototype.registerHybridGetter("pinDragEnabled", &HybridMapSurfaceSpec::getPinDragEnabled);
       prototype.registerHybridSetter("pinDragEnabled", &HybridMapSurfaceSpec::setPinDragEnabled);
       prototype.registerHybridGetter("pinDragPreview", &HybridMapSurfaceSpec::getPinDragPreview);

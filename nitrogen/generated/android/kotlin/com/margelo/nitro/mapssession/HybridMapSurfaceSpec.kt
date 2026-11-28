@@ -56,7 +56,7 @@ abstract class HybridMapSurfaceSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
-  abstract var initialCamera: MapCamera?
+  abstract var initialCamera: InitialCamera?
   
   @get:DoNotStrip
   @get:Keep
@@ -132,6 +132,20 @@ abstract class HybridMapSurfaceSpec: HybridView() {
     @DoNotStrip
     set(value) {
       onPoiTap = value?.let { it }
+    }
+  
+  abstract var onCalloutClose: ((markerId: String) -> Unit)?
+  
+  private var onCalloutClose_cxx: Func_void_std__string?
+    @Keep
+    @DoNotStrip
+    get() {
+      return onCalloutClose?.let { Func_void_std__string_java(it) }
+    }
+    @Keep
+    @DoNotStrip
+    set(value) {
+      onCalloutClose = value?.let { it }
     }
   
   @get:DoNotStrip

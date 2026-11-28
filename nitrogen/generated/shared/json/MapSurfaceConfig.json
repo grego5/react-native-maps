@@ -15,6 +15,7 @@
     "onRendered": true,
     "onTap": true,
     "onPoiTap": true,
+    "onCalloutClose": true,
     "pinDragEnabled": true,
     "pinDragPreview": true,
     "dropRadius": true,

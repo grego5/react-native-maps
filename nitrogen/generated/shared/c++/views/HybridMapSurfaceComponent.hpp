@@ -23,12 +23,13 @@
 #include "MapProvider.hpp"
 #include "MapOptions.hpp"
 #include <optional>
-#include "MapCamera.hpp"
+#include "InitialCamera.hpp"
 #include "InitialFit.hpp"
 #include "MapCameraEvent.hpp"
 #include <functional>
 #include "MapTap.hpp"
 #include "MapPoiTap.hpp"
+#include <string>
 #include "DragPreview.hpp"
 #include "MapDragEvent.hpp"
 #include <memory>
@@ -58,13 +59,14 @@ namespace margelo::nitro::mapssession::views {
     nitro::ReactProp<std::vector<MapRoute>> routes;
     nitro::ReactProp<MapProvider> provider;
     nitro::ReactProp<std::optional<MapOptions>> options;
-    nitro::ReactProp<std::optional<MapCamera>> initialCamera;
+    nitro::ReactProp<std::optional<InitialCamera>> initialCamera;
     nitro::ReactProp<std::optional<InitialFit>> initialFit;
     nitro::ReactProp<std::optional<std::function<void(const MapCameraEvent& /* event */)>>> onCameraMove;
     nitro::ReactProp<std::optional<std::function<void()>>> onReady;
     nitro::ReactProp<std::optional<std::function<void()>>> onRendered;
     nitro::ReactProp<std::optional<std::function<void(const MapTap& /* event */)>>> onTap;
     nitro::ReactProp<std::optional<std::function<void(const MapPoiTap& /* event */)>>> onPoiTap;
+    nitro::ReactProp<std::optional<std::function<void(const std::string& /* markerId */)>>> onCalloutClose;
     nitro::ReactProp<std::optional<bool>> pinDragEnabled;
     nitro::ReactProp<std::optional<DragPreview>> pinDragPreview;
     nitro::ReactProp<std::optional<double>> dropRadius;
@@ -85,6 +87,7 @@ namespace margelo::nitro::mapssession::views {
              onRendered.hasSameValue(other.onRendered) &&
              onTap.hasSameValue(other.onTap) &&
              onPoiTap.hasSameValue(other.onPoiTap) &&
+             onCalloutClose.hasSameValue(other.onCalloutClose) &&
              pinDragEnabled.hasSameValue(other.pinDragEnabled) &&
              pinDragPreview.hasSameValue(other.pinDragPreview) &&
              dropRadius.hasSameValue(other.dropRadius) &&
@@ -106,6 +109,7 @@ namespace margelo::nitro::mapssession::views {
              onRendered.isProvided() ||
              onTap.isProvided() ||
              onPoiTap.isProvided() ||
+             onCalloutClose.isProvided() ||
              pinDragEnabled.isProvided() ||
              pinDragPreview.isProvided() ||
              dropRadius.isProvided() ||

@@ -37,8 +37,8 @@ enum CameraMath {
   }
 
   /// The camera that shows `bounds` centered in the area inside `padding` of a `width` by `height`
-  /// view, at the closest zoom that fits, never closer than `maxZoom`. A single point keeps
-  /// `currentZoom`, capped by `maxZoom`.
+  /// view, at the closest zoom that fits, never closer than `maxZoom`. A single point uses `maxZoom`
+  /// when supplied, or keeps `currentZoom` otherwise.
   static func fit(
     _ bounds: Bounds, width: Double, height: Double, padding: EdgePadding?, maxZoom: Double?, currentZoom: Double
   ) throws -> MapCamera {
@@ -55,7 +55,7 @@ enum CameraMath {
       fitZoom(innerWidth, (bounds.east - bounds.west) / 360),
       fitZoom(innerHeight, (northY - southY) / (2 * .pi))
     )
-    let zoom = min(fitted.isInfinite ? currentZoom : fitted, maxZoom ?? .infinity)
+    let zoom = fitted.isInfinite ? (maxZoom ?? currentZoom) : min(fitted, maxZoom ?? .infinity)
     let center = Coordinate(
       latitude: fromMercatorY((northY + southY) / 2),
       longitude: wrapLongitude((bounds.east + bounds.west) / 2)

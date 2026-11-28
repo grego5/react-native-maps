@@ -86,6 +86,7 @@ class HybridMapSurface @JvmOverloads constructor(
   private val markerRecords = mutableMapOf<String, MarkerRecord>()
   private var hoveredMarkerId: String? = null
   private var hoverFallbackBitmap: Bitmap? = null
+  private var openCalloutMarkerId: String? = null
   private var applyingMarkers = false
   private var layoutDirty = false
   private var lastLayoutZoom = Double.NaN
@@ -119,13 +120,14 @@ class HybridMapSurface @JvmOverloads constructor(
       field = value
       optionsDirty = true
     }
-  override var initialCamera: MapCamera? = null
+  override var initialCamera: InitialCamera? = null
   override var initialFit: InitialFit? = null
   override var onCameraMove: ((event: MapCameraEvent) -> Unit)? = null
   override var onReady: (() -> Unit)? = null
   override var onRendered: (() -> Unit)? = null
   override var onTap: ((event: MapTap) -> Unit)? = null
   override var onPoiTap: ((event: MapPoiTap) -> Unit)? = null
+  override var onCalloutClose: ((markerId: String) -> Unit)? = null
   override var pinDragEnabled: Boolean? = null
   override var pinDragPreview: DragPreview? = null
   override var dropRadius: Double? = null
@@ -169,7 +171,13 @@ class HybridMapSurface @JvmOverloads constructor(
     val context = checkNotNull(reactContext)
     pendingFit = initialFit
     val view = initialCamera?.takeIf { pendingFit == null }?.let {
-      MapView(context, GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(it.center.toLatLng(), it.zoom.toFloat())))
+      val target = try {
+        CameraMath.paddedCenter(it.center, it.zoom, it.padding)
+      } catch (error: IllegalArgumentException) {
+        Log.w("MapSurface", "initialCamera padding ignored: ${error.message}")
+        it.center
+      }
+      MapView(context, GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(target.toLatLng(), it.zoom.toFloat())))
     } ?: MapView(context)
     nativeMapView = view
     checkNotNull(host).addView(
@@ -201,6 +209,9 @@ class HybridMapSurface @JvmOverloads constructor(
       applyInitialFit()
       liveMap.setOnMapClickListener { coordinate -> reportTap(liveMap, coordinate, null) }
       liveMap.setOnPoiClickListener { poi -> reportPoi(liveMap, poi) }
+      liveMap.setOnInfoWindowCloseListener { marker ->
+        (marker.tag as? String)?.let(::notifyCalloutClosed)
+      }
       liveMap.setOnMarkerClickListener { marker ->
         val id = marker.tag as? String
         val record = id?.let(markerRecords::get)
@@ -210,8 +221,18 @@ class HybridMapSurface @JvmOverloads constructor(
           id,
           pointPosition = record?.displayedPosition ?: marker.position,
         )
-        if (marker.title != null) marker.showInfoWindow()
-        // Consumed so the SDK does not move the camera; the info window is opened above instead.
+        if (marker.title != null) {
+          if (marker.isInfoWindowShown) {
+            marker.hideInfoWindow()
+            id?.let(::notifyCalloutClosed)
+          } else {
+            val previous = openCalloutMarkerId
+            if (previous != null && previous != id) notifyCalloutClosed(previous)
+            openCalloutMarkerId = id
+            marker.showInfoWindow()
+          }
+        }
+        // Consumed so the SDK does not move the camera; the info window is toggled above instead.
         true
       }
       applyFeatures()
@@ -292,6 +313,7 @@ class HybridMapSurface @JvmOverloads constructor(
     markerRecords.clear()
     hoveredMarkerId = null
     hoverFallbackBitmap = null
+    openCalloutMarkerId = null
     lastLayoutZoom = Double.NaN
     routeHandles.clear()
     appliedRoutes = emptyMap()
@@ -357,6 +379,7 @@ class HybridMapSurface @JvmOverloads constructor(
             hoveredMarkerId = null
             hoverFallbackBitmap = null
           }
+          if (openCalloutMarkerId == id) notifyCalloutClosed(id)
           record.handle.remove()
           true
         }
@@ -848,13 +871,24 @@ class HybridMapSurface @JvmOverloads constructor(
     liveMap.projection.fromScreenLocation(Point((point.x * density).roundToInt(), (point.y * density).roundToInt())).toCoordinate()
   }
 
+  private fun notifyCalloutClosed(id: String) {
+    if (openCalloutMarkerId != id) return
+    openCalloutMarkerId = null
+    if (attached && !dropped) onCalloutClose?.invoke(id)
+  }
+
   override fun showCallout(markerId: String) = withMap {
     val record = requireNotNull(markerRecords[markerId]) { "Unknown marker" }
+    val previous = openCalloutMarkerId
+    if (previous != null && previous != markerId) notifyCalloutClosed(previous)
+    openCalloutMarkerId = markerId
     record.handle.showInfoWindow()
   }
 
   override fun hideCallout() = withMap {
+    val openId = openCalloutMarkerId
     markerRecords.values.firstOrNull { it.handle.isInfoWindowShown }?.handle?.hideInfoWindow()
+    if (openId != null) notifyCalloutClosed(openId)
     Unit
   }
 
@@ -979,6 +1013,7 @@ class HybridMapSurface @JvmOverloads constructor(
     onRendered = null
     onTap = null
     onPoiTap = null
+    onCalloutClose = null
     onDrag = null
     onCameraMove = null
     markers = emptyArray()

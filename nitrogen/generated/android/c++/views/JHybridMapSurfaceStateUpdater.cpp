@@ -109,6 +109,11 @@ void JHybridMapSurfaceStateUpdater::updateViewProps(jni::alias_ref<jni::JClass> 
     hybridView->setOnPoiTap(newProps->onPoiTap.get());
   }
   if (oldProps == nullptr
+        ? newProps->onCalloutClose.isProvided()
+        : !newProps->onCalloutClose.hasSameValue(oldProps->onCalloutClose)) {
+    hybridView->setOnCalloutClose(newProps->onCalloutClose.get());
+  }
+  if (oldProps == nullptr
         ? newProps->pinDragEnabled.isProvided()
         : !newProps->pinDragEnabled.hasSameValue(oldProps->pinDragEnabled)) {
     hybridView->setPinDragEnabled(newProps->pinDragEnabled.get());

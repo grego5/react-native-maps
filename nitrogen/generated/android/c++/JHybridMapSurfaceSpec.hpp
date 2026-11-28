@@ -58,8 +58,8 @@ namespace margelo::nitro::mapssession {
     void setProvider(MapProvider provider) override;
     std::optional<MapOptions> getOptions() override;
     void setOptions(const std::optional<MapOptions>& options) override;
-    std::optional<MapCamera> getInitialCamera() override;
-    void setInitialCamera(const std::optional<MapCamera>& initialCamera) override;
+    std::optional<InitialCamera> getInitialCamera() override;
+    void setInitialCamera(const std::optional<InitialCamera>& initialCamera) override;
     std::optional<InitialFit> getInitialFit() override;
     void setInitialFit(const std::optional<InitialFit>& initialFit) override;
     std::optional<std::function<void(const MapCameraEvent& /* event */)>> getOnCameraMove() override;
@@ -72,6 +72,8 @@ namespace margelo::nitro::mapssession {
     void setOnTap(const std::optional<std::function<void(const MapTap& /* event */)>>& onTap) override;
     std::optional<std::function<void(const MapPoiTap& /* event */)>> getOnPoiTap() override;
     void setOnPoiTap(const std::optional<std::function<void(const MapPoiTap& /* event */)>>& onPoiTap) override;
+    std::optional<std::function<void(const std::string& /* markerId */)>> getOnCalloutClose() override;
+    void setOnCalloutClose(const std::optional<std::function<void(const std::string& /* markerId */)>>& onCalloutClose) override;
     std::optional<bool> getPinDragEnabled() override;
     void setPinDragEnabled(std::optional<bool> pinDragEnabled) override;
     std::optional<DragPreview> getPinDragPreview() override;

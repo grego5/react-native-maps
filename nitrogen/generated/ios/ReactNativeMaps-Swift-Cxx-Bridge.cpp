@@ -46,6 +46,14 @@ namespace margelo::nitro::mapssession::bridge::swift {
     };
   }
   
+  // pragma MARK: std::function<void(const std::string& /* markerId */)>
+  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept {
+    auto swiftClosure = ReactNativeMaps::Func_void_std__string::fromUnsafe(swiftClosureWrapper);
+    return [swiftClosure = std::move(swiftClosure)](const std::string& markerId) mutable -> void {
+      swiftClosure.call(markerId);
+    };
+  }
+  
   // pragma MARK: std::function<void(const MapDragEvent& /* event */)>
   Func_void_MapDragEvent create_Func_void_MapDragEvent(void* NON_NULL swiftClosureWrapper) noexcept {
     auto swiftClosure = ReactNativeMaps::Func_void_MapDragEvent::fromUnsafe(swiftClosureWrapper);
@@ -90,14 +98,6 @@ namespace margelo::nitro::mapssession::bridge::swift {
   Func_void_Coordinate create_Func_void_Coordinate(void* NON_NULL swiftClosureWrapper) noexcept {
     auto swiftClosure = ReactNativeMaps::Func_void_Coordinate::fromUnsafe(swiftClosureWrapper);
     return [swiftClosure = std::move(swiftClosure)](const Coordinate& result) mutable -> void {
-      swiftClosure.call(result);
-    };
-  }
-  
-  // pragma MARK: std::function<void(const std::string& /* result */)>
-  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept {
-    auto swiftClosure = ReactNativeMaps::Func_void_std__string::fromUnsafe(swiftClosureWrapper);
-    return [swiftClosure = std::move(swiftClosure)](const std::string& result) mutable -> void {
       swiftClosure.call(result);
     };
   }

@@ -85,13 +85,14 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   var options: MapOptions? {
     didSet { optionsDirty = true }
   }
-  var initialCamera: MapCamera?
+  var initialCamera: InitialCamera?
   var initialFit: InitialFit?
   var onCameraMove: ((MapCameraEvent) -> Void)?
   var onReady: (() -> Void)?
   var onRendered: (() -> Void)?
   var onTap: ((MapTap) -> Void)?
   var onPoiTap: ((MapPoiTap) -> Void)?
+  var onCalloutClose: ((String) -> Void)?
   var pinDragEnabled: Bool?
   var pinDragPreview: DragPreview?
   var dropRadius: Double?
@@ -163,6 +164,10 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
         presenter.onPOITap = { [weak self, weak presenter] event in
           guard let self, self.presenter === presenter, self.host.window != nil, self.drag?.isActive != true else { return }
           self.onPoiTap?(event)
+        }
+        presenter.onCalloutClose = { [weak self, weak presenter] markerId in
+          guard let self, self.presenter === presenter, self.host.window != nil, !self.dropped else { return }
+          self.onCalloutClose?(markerId)
         }
         drag.onTap = { [weak self, weak presenter] event in
           guard let self, self.presenter === presenter, self.host.window != nil else { return }
@@ -463,7 +468,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   }
 
   private enum InitialCameraRequest {
-    case camera(MapCamera)
+    case camera(InitialCamera)
     case fit(InitialFit)
   }
 
@@ -474,7 +479,13 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     pendingInitialCamera = nil
     switch request {
     case .camera(let camera):
-      presenter.moveCamera(camera.center.location, zoom: camera.zoom, duration: 0)
+      do {
+        let target = try CameraMath.paddedCenter(camera.center, zoom: camera.zoom, padding: camera.padding)
+        presenter.moveCamera(target.location, zoom: camera.zoom, duration: 0)
+      } catch {
+        NSLog("MapSurface initialCamera ignored: %@", error.localizedDescription)
+        presenter.moveCamera(camera.center.location, zoom: camera.zoom, duration: 0)
+      }
     case .fit(let fit):
       do {
         let camera = try fitCamera(presenter, coordinates: fit.coordinates, padding: fit.padding, maxZoom: fit.maxZoom)
@@ -553,6 +564,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     onRendered = nil
     onTap = nil
     onPoiTap = nil
+    onCalloutClose = nil
     onDrag = nil
     onCameraMove = nil
     markers = []

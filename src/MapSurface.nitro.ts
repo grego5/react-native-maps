@@ -176,6 +176,11 @@ export interface CameraFit {
 /** `pan` keeps the zoom; `fit` moves as `fitCoordinates` does. */
 export type CameraReveal = 'none' | 'pan' | 'fit';
 
+export interface InitialCamera extends MapCamera {
+  /** The camera centers in the area inside this padding. */
+  padding?: EdgePadding;
+}
+
 export interface InitialFit {
   coordinates: Coordinate[];
   padding?: EdgePadding;
@@ -188,7 +193,7 @@ export interface MapSurfaceProps extends HybridViewProps {
   provider: MapProvider;
   options?: MapOptions;
   /** Read when the map is created. */
-  initialCamera?: MapCamera;
+  initialCamera?: InitialCamera;
   /** Read when the map is created and applied on its first layout. Wins over `initialCamera`. */
   initialFit?: InitialFit;
   onCameraMove?: (event: MapCameraEvent) => void;
@@ -197,6 +202,8 @@ export interface MapSurfaceProps extends HybridViewProps {
   onTap?: (event: MapTap) => void;
   /** Taps on the map's built-in points of interest. On MapKit, POIs are selectable only while this is set. */
   onPoiTap?: (event: MapPoiTap) => void;
+  /** Called with the marker ID when an open marker callout closes. */
+  onCalloutClose?: (markerId: string) => void;
   pinDragEnabled?: boolean;
   /** Styles a standalone pin drag. */
   pinDragPreview?: DragPreview;

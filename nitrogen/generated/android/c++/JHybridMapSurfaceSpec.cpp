@@ -29,16 +29,18 @@ namespace margelo::nitro::mapssession { enum class MapProvider; }
 namespace margelo::nitro::mapssession { struct MapOptions; }
 // Forward declaration of `MapType` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapType; }
-// Forward declaration of `MapCamera` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MapCamera; }
-// Forward declaration of `InitialFit` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct InitialFit; }
+// Forward declaration of `InitialCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct InitialCamera; }
 // Forward declaration of `EdgePadding` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct EdgePadding; }
+// Forward declaration of `InitialFit` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct InitialFit; }
 // Forward declaration of `MapCameraEvent` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapCameraEvent; }
 // Forward declaration of `MapCameraPhase` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapCameraPhase; }
+// Forward declaration of `MapCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MapCamera; }
 // Forward declaration of `MapTap` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapTap; }
 // Forward declaration of `MapPoiTap` to properly resolve imports.
@@ -81,12 +83,12 @@ namespace margelo::nitro::mapssession { struct CameraFit; }
 #include "JMapOptions.hpp"
 #include "MapType.hpp"
 #include "JMapType.hpp"
-#include "MapCamera.hpp"
-#include "JMapCamera.hpp"
-#include "InitialFit.hpp"
-#include "JInitialFit.hpp"
+#include "InitialCamera.hpp"
+#include "JInitialCamera.hpp"
 #include "EdgePadding.hpp"
 #include "JEdgePadding.hpp"
+#include "InitialFit.hpp"
+#include "JInitialFit.hpp"
 #include "MapCameraEvent.hpp"
 #include <functional>
 #include "JFunc_void_MapCameraEvent.hpp"
@@ -94,6 +96,8 @@ namespace margelo::nitro::mapssession { struct CameraFit; }
 #include "JMapCameraEvent.hpp"
 #include "MapCameraPhase.hpp"
 #include "JMapCameraPhase.hpp"
+#include "MapCamera.hpp"
+#include "JMapCamera.hpp"
 #include "JFunc_void.hpp"
 #include "MapTap.hpp"
 #include "JFunc_void_MapTap.hpp"
@@ -101,6 +105,7 @@ namespace margelo::nitro::mapssession { struct CameraFit; }
 #include "MapPoiTap.hpp"
 #include "JFunc_void_MapPoiTap.hpp"
 #include "JMapPoiTap.hpp"
+#include "JFunc_void_std__string.hpp"
 #include "MapDragEvent.hpp"
 #include "JFunc_void_MapDragEvent.hpp"
 #include "JMapDragEvent.hpp"
@@ -220,14 +225,14 @@ namespace margelo::nitro::mapssession {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JMapOptions> /* options */)>("setOptions");
     method(_javaPart, options.has_value() ? JMapOptions::fromCpp(options.value()) : nullptr);
   }
-  std::optional<MapCamera> JHybridMapSurfaceSpec::getInitialCamera() {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JMapCamera>()>("getInitialCamera");
+  std::optional<InitialCamera> JHybridMapSurfaceSpec::getInitialCamera() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JInitialCamera>()>("getInitialCamera");
     auto __result = method(_javaPart);
     return __result != nullptr ? std::make_optional(__result->toCpp()) : std::nullopt;
   }
-  void JHybridMapSurfaceSpec::setInitialCamera(const std::optional<MapCamera>& initialCamera) {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JMapCamera> /* initialCamera */)>("setInitialCamera");
-    method(_javaPart, initialCamera.has_value() ? JMapCamera::fromCpp(initialCamera.value()) : nullptr);
+  void JHybridMapSurfaceSpec::setInitialCamera(const std::optional<InitialCamera>& initialCamera) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JInitialCamera> /* initialCamera */)>("setInitialCamera");
+    method(_javaPart, initialCamera.has_value() ? JInitialCamera::fromCpp(initialCamera.value()) : nullptr);
   }
   std::optional<InitialFit> JHybridMapSurfaceSpec::getInitialFit() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JInitialFit>()>("getInitialFit");
@@ -322,6 +327,23 @@ namespace margelo::nitro::mapssession {
   void JHybridMapSurfaceSpec::setOnPoiTap(const std::optional<std::function<void(const MapPoiTap& /* event */)>>& onPoiTap) {
     static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_MapPoiTap::javaobject> /* onPoiTap */)>("setOnPoiTap_cxx");
     method(_javaPart, onPoiTap.has_value() ? JFunc_void_MapPoiTap_cxx::fromCpp(onPoiTap.value()) : nullptr);
+  }
+  std::optional<std::function<void(const std::string& /* markerId */)>> JHybridMapSurfaceSpec::getOnCalloutClose() {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JFunc_void_std__string::javaobject>()>("getOnCalloutClose_cxx");
+    auto __result = method(_javaPart);
+    return __result != nullptr ? std::make_optional([&]() -> std::function<void(const std::string& /* markerId */)> {
+      if (__result->isInstanceOf(JFunc_void_std__string_cxx::javaClassStatic())) [[likely]] {
+        auto downcast = jni::static_ref_cast<JFunc_void_std__string_cxx::javaobject>(__result);
+        return downcast->cthis()->getFunction();
+      } else {
+        auto __resultRef = jni::make_global(__result);
+        return JNICallable<JFunc_void_std__string, void(std::string)>(std::move(__resultRef));
+      }
+    }()) : std::nullopt;
+  }
+  void JHybridMapSurfaceSpec::setOnCalloutClose(const std::optional<std::function<void(const std::string& /* markerId */)>>& onCalloutClose) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JFunc_void_std__string::javaobject> /* onCalloutClose */)>("setOnCalloutClose_cxx");
+    method(_javaPart, onCalloutClose.has_value() ? JFunc_void_std__string_cxx::fromCpp(onCalloutClose.value()) : nullptr);
   }
   std::optional<bool> JHybridMapSurfaceSpec::getPinDragEnabled() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JBoolean>()>("getPinDragEnabled");

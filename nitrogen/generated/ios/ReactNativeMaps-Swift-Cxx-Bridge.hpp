@@ -24,6 +24,8 @@ namespace margelo::nitro::mapssession { struct DragPreview; }
 namespace margelo::nitro::mapssession { struct EdgePadding; }
 // Forward declaration of `HybridMapSurfaceSpec` to properly resolve imports.
 namespace margelo::nitro::mapssession { class HybridMapSurfaceSpec; }
+// Forward declaration of `InitialCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct InitialCamera; }
 // Forward declaration of `InitialFit` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct InitialFit; }
 // Forward declaration of `MapCameraEvent` to properly resolve imports.
@@ -70,6 +72,7 @@ namespace ReactNativeMaps { class HybridMapSurfaceSpec_cxx; }
 #include "DragPreviewStyle.hpp"
 #include "EdgePadding.hpp"
 #include "HybridMapSurfaceSpec.hpp"
+#include "InitialCamera.hpp"
 #include "InitialFit.hpp"
 #include "MapCamera.hpp"
 #include "MapCameraEvent.hpp"
@@ -352,21 +355,6 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.value();
   }
   
-  // pragma MARK: std::optional<MapCamera>
-  /**
-   * Specialized version of `std::optional<MapCamera>`.
-   */
-  using std__optional_MapCamera_ = std::optional<MapCamera>;
-  inline std::optional<MapCamera> create_std__optional_MapCamera_(const MapCamera& value) noexcept {
-    return std::optional<MapCamera>(value);
-  }
-  inline bool has_value_std__optional_MapCamera_(const std::optional<MapCamera>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline MapCamera get_std__optional_MapCamera_(const std::optional<MapCamera>& optional) noexcept {
-    return optional.value();
-  }
-  
   // pragma MARK: std::optional<EdgePadding>
   /**
    * Specialized version of `std::optional<EdgePadding>`.
@@ -379,6 +367,21 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.has_value();
   }
   inline EdgePadding get_std__optional_EdgePadding_(const std::optional<EdgePadding>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<InitialCamera>
+  /**
+   * Specialized version of `std::optional<InitialCamera>`.
+   */
+  using std__optional_InitialCamera_ = std::optional<InitialCamera>;
+  inline std::optional<InitialCamera> create_std__optional_InitialCamera_(const InitialCamera& value) noexcept {
+    return std::optional<InitialCamera>(value);
+  }
+  inline bool has_value_std__optional_InitialCamera_(const std::optional<InitialCamera>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline InitialCamera get_std__optional_InitialCamera_(const std::optional<InitialCamera>& optional) noexcept {
     return optional.value();
   }
   
@@ -542,6 +545,43 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.has_value();
   }
   inline std::function<void(const MapPoiTap& /* event */)> get_std__optional_std__function_void_const_MapPoiTap_____event______(const std::optional<std::function<void(const MapPoiTap& /* event */)>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::function<void(const std::string& /* markerId */)>
+  /**
+   * Specialized version of `std::function<void(const std::string&)>`.
+   */
+  using Func_void_std__string = std::function<void(const std::string& /* markerId */)>;
+  /**
+   * Wrapper class for a `std::function<void(const std::string& / * markerId * /)>`, this can be used from Swift.
+   */
+  class Func_void_std__string_Wrapper final {
+  public:
+    explicit Func_void_std__string_Wrapper(std::function<void(const std::string& /* markerId */)>&& func): _function(std::make_unique<std::function<void(const std::string& /* markerId */)>>(std::move(func))) {}
+    inline void call(std::string markerId) const noexcept {
+      _function->operator()(markerId);
+    }
+  private:
+    std::unique_ptr<std::function<void(const std::string& /* markerId */)>> _function;
+  } SWIFT_NONCOPYABLE;
+  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept;
+  inline Func_void_std__string_Wrapper wrap_Func_void_std__string(Func_void_std__string value) noexcept {
+    return Func_void_std__string_Wrapper(std::move(value));
+  }
+  
+  // pragma MARK: std::optional<std::function<void(const std::string& /* markerId */)>>
+  /**
+   * Specialized version of `std::optional<std::function<void(const std::string& / * markerId * /)>>`.
+   */
+  using std__optional_std__function_void_const_std__string_____markerId______ = std::optional<std::function<void(const std::string& /* markerId */)>>;
+  inline std::optional<std::function<void(const std::string& /* markerId */)>> create_std__optional_std__function_void_const_std__string_____markerId______(const std::function<void(const std::string& /* markerId */)>& value) noexcept {
+    return std::optional<std::function<void(const std::string& /* markerId */)>>(value);
+  }
+  inline bool has_value_std__optional_std__function_void_const_std__string_____markerId______(const std::optional<std::function<void(const std::string& /* markerId */)>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::function<void(const std::string& /* markerId */)> get_std__optional_std__function_void_const_std__string_____markerId______(const std::optional<std::function<void(const std::string& /* markerId */)>>& optional) noexcept {
     return optional.value();
   }
   
@@ -792,28 +832,6 @@ namespace margelo::nitro::mapssession::bridge::swift {
   }
   inline PromiseHolder<std::string> wrap_std__shared_ptr_Promise_std__string__(std::shared_ptr<Promise<std::string>> promise) noexcept {
     return PromiseHolder<std::string>(std::move(promise));
-  }
-  
-  // pragma MARK: std::function<void(const std::string& /* result */)>
-  /**
-   * Specialized version of `std::function<void(const std::string&)>`.
-   */
-  using Func_void_std__string = std::function<void(const std::string& /* result */)>;
-  /**
-   * Wrapper class for a `std::function<void(const std::string& / * result * /)>`, this can be used from Swift.
-   */
-  class Func_void_std__string_Wrapper final {
-  public:
-    explicit Func_void_std__string_Wrapper(std::function<void(const std::string& /* result */)>&& func): _function(std::make_unique<std::function<void(const std::string& /* result */)>>(std::move(func))) {}
-    inline void call(std::string result) const noexcept {
-      _function->operator()(result);
-    }
-  private:
-    std::unique_ptr<std::function<void(const std::string& /* result */)>> _function;
-  } SWIFT_NONCOPYABLE;
-  Func_void_std__string create_Func_void_std__string(void* NON_NULL swiftClosureWrapper) noexcept;
-  inline Func_void_std__string_Wrapper wrap_Func_void_std__string(Func_void_std__string value) noexcept {
-    return Func_void_std__string_Wrapper(std::move(value));
   }
   
   // pragma MARK: std::shared_ptr<Promise<MapFeatureHits>>

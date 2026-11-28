@@ -24,13 +24,13 @@ Use `provider="apple"` for MapKit on iOS. Google Maps is supported on Android an
 
 Pass decoded coordinates in each route's `coordinates` array, with at least two points.
 
-Routes accept `strokeColor` as `#RRGGBB` or `#RRGGBBAA`, `strokeWidth` in display points, and `zIndex`. The defaults are blue, four points, and zero. Routes draw from low to high `zIndex`, preserving session order for equal values. `hitSlop` controls the route tap radius in display points. Zero or omission disables route taps.
+Routes accept `strokeColor` as any React Native `ColorValue` (hex `#RGB`/`#RRGGBB`/`#RRGGBBAA`, `rgb(...)`/`rgba(...)`, named colors, etc.), `strokeWidth` in display points, and `zIndex`. The defaults are blue, four points, and zero. Routes draw from low to high `zIndex`, preserving session order for equal values. `hitSlop` controls the route tap radius in display points. Zero or omission disables route taps.
 
 `dashPattern` lists alternating dash and gap lengths in display points, for example `[8, 6]`. It must be a nonempty, even-length list of positive lengths; omit it for a solid line. Changing it updates the existing line in place. Google maps on iOS draws dashes as geographic lengths, so they are rescaled to display points when the camera settles, and they stretch or shrink during a zoom gesture.
 
 ## Marker callouts
 
-`title` and `description` fill the native callout: the Google info window or the MapKit callout. Tapping a marker with a `title` opens its callout, and a marker tap never moves the camera on any provider. `showCallout(markerId)` opens that marker's callout and closes any other; it rejects for an unknown ID. `hideCallout()` closes the open callout. The SDK's selection is the only callout state; removing a marker closes its callout.
+`title` and `description` fill the native callout: the Google info window or the MapKit callout. Tapping a marker with a `title` opens its callout, tapping an already-open marker toggles its callout closed, and a marker tap never moves the camera on any provider. `showCallout(markerId)` opens that marker's callout and closes any other; it rejects for an unknown ID. `hideCallout()` closes the open callout. `onCalloutClose(markerId)` fires whenever an open callout closes (via second tap, map tap, switching markers, marker removal, or `hideCallout`). The SDK's selection is the only callout state; removing a marker closes its callout.
 
 ## Marker placement and order
 
@@ -66,7 +66,7 @@ A route or pin drag on iOS suspends camera gestures. Releasing the drag restores
 
 `MapCamera` is `{ center, zoom }`. Zoom uses Google zoom levels on every provider; MapKit converts with 256-point tiles. The camera is always north-up and flat.
 
-- `initialCamera` sets the camera the map shows on its first frame. It is read only when the native map is created, including after a provider switch or reattach; later changes are ignored. Use `setCamera` to move an existing map.
+- `initialCamera: { center, zoom, padding? }` sets the camera the map shows on its first frame (centering inside `padding` when provided). It is read only when the native map is created, including after a provider switch or reattach; later changes are ignored. Use `setCamera` to move an existing map.
 - `initialFit: { coordinates, padding?, maxZoom? }` fits the coordinates on the map's first nonempty layout, before `onReady`. It is read when the native map is created, like `initialCamera`, and wins when both are set. An invalid fit, such as padding that leaves no area, logs a warning and keeps the default camera.
 - `getCamera()` resolves the current camera.
 - `onCameraMove` reports `{ phase, camera }`. `start` arrives once when the camera starts moving, from a gesture or an animation, and `idle` arrives once when it stops. SDKs that report several starts during one movement still produce one `start` per `idle`. No per-frame events are sent. Events stop when the surface detaches.
@@ -76,7 +76,7 @@ Camera methods compute their target natively from the view size and the current 
 | Method | Behavior |
 | --- | --- |
 | `setCamera(center, zoom, { duration?, padding? })` | Puts `center` at the middle of the area inside `padding`, at `zoom`. |
-| `fitCoordinates(coordinates, { padding?, maxZoom?, duration? })` | Moves to the closest zoom, at most `maxZoom`, that shows every coordinate inside the padded area, centered there. A single coordinate keeps the current zoom, capped by `maxZoom`. Longitude spans across the antimeridian stay contiguous. |
+| `fitCoordinates(coordinates, { padding?, maxZoom?, duration? })` | Moves to the closest zoom, at most `maxZoom`, that shows every coordinate inside the padded area, centered there. A single coordinate uses `maxZoom` when supplied, or keeps the current zoom otherwise. Longitude spans across the antimeridian stay contiguous. |
 | `cameraFor(coordinates, fit?)` | Resolves the camera `fitCoordinates` would move to, without moving. |
 | `revealCoordinates(coordinates, fit?)` | Resolves `'none'` without moving when every coordinate is already inside the padded area, `'pan'` after the smallest pan that brings them inside at the current zoom, or `'fit'` after a fit when they do not fit at the current zoom. `'none'` does not cancel a drag. |
 

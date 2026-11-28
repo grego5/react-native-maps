@@ -47,8 +47,8 @@ internal object CameraMath {
 
   /**
    * The camera that shows `bounds` centered in the area inside `padding` of a `width` by `height`
-   * view, at the closest zoom that fits, never closer than `maxZoom`. A single point keeps
-   * `currentZoom`, capped by `maxZoom`.
+   * view, at the closest zoom that fits, never closer than `maxZoom`. A single point uses `maxZoom`
+   * when supplied, or keeps `currentZoom` otherwise.
    */
   fun fit(bounds: Bounds, width: Double, height: Double, padding: EdgePadding?, maxZoom: Double?, currentZoom: Double): MapCamera {
     val inset = padding(padding)
@@ -59,7 +59,7 @@ internal object CameraMath {
     val northY = mercatorY(bounds.north)
     val southY = mercatorY(bounds.south)
     val fitted = min(fitZoom(innerWidth, (bounds.east - bounds.west) / 360), fitZoom(innerHeight, (northY - southY) / (2 * PI)))
-    val zoom = min(if (fitted.isInfinite()) currentZoom else fitted, maxZoom ?: Double.POSITIVE_INFINITY)
+    val zoom = if (fitted.isInfinite()) (maxZoom ?: currentZoom) else min(fitted, maxZoom ?: Double.POSITIVE_INFINITY)
     val center = Coordinate(fromMercatorY((northY + southY) / 2), wrapLongitude((bounds.east + bounds.west) / 2))
     return MapCamera(paddedCenter(center, zoom, inset), zoom)
   }

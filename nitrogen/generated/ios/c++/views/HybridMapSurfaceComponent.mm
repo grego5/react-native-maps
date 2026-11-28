@@ -164,6 +164,12 @@ using namespace margelo::nitro::mapssession::views;
           : !newViewProps.onPoiTap.hasSameValue(oldViewProps->onPoiTap)) {
       swiftPart.setOnPoiTap(newViewProps.onPoiTap.get());
     }
+    // onCalloutClose: optional
+    if (oldViewProps == nullptr
+          ? newViewProps.onCalloutClose.isProvided()
+          : !newViewProps.onCalloutClose.hasSameValue(oldViewProps->onCalloutClose)) {
+      swiftPart.setOnCalloutClose(newViewProps.onCalloutClose.get());
+    }
     // pinDragEnabled: optional
     if (oldViewProps == nullptr
           ? newViewProps.pinDragEnabled.isProvided()

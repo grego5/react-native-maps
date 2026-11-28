@@ -28,10 +28,11 @@ class CameraMathTest {
   }
 
   @Test
-  fun singlePointKeepsCurrentZoomUnderMaxZoom() {
+  fun singlePointUsesMaxZoomOrKeepsCurrentZoom() {
     val bounds = CameraMath.bounds(arrayOf(Coordinate(10.0, 20.0)))
-    assertEquals(12.0, CameraMath.fit(bounds, 400.0, 800.0, null, 15.0, 12.0).zoom, 0.0)
+    assertEquals(15.0, CameraMath.fit(bounds, 400.0, 800.0, null, 15.0, 2.0).zoom, 0.0)
     assertEquals(15.0, CameraMath.fit(bounds, 400.0, 800.0, null, 15.0, 18.0).zoom, 0.0)
+    assertEquals(12.0, CameraMath.fit(bounds, 400.0, 800.0, null, null, 12.0).zoom, 0.0)
   }
 
   @Test

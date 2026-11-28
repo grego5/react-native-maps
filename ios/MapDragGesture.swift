@@ -276,6 +276,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     guard let presenter else { return }
     let point = gesture.location(in: presenter.view)
     let marker = presenter.marker(at: point)
+    if let id = marker?.id {
+      presenter.toggleCalloutIfOpen(id)
+    }
     // MapKit selects a point of interest during the same touch; wait one main-queue turn so a
     // POI selection can claim the tap instead of it also becoming a map tap.
     DispatchQueue.main.async { [weak self, weak presenter] in

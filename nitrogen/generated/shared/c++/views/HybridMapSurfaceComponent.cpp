@@ -25,13 +25,14 @@ namespace margelo::nitro::mapssession::views {
     routes(nitro::ReactProp<std::vector<MapRoute>>::fromRawValue("MapSurface", "routes", rawProps, sourceProps.routes)),
     provider(nitro::ReactProp<MapProvider>::fromRawValue("MapSurface", "provider", rawProps, sourceProps.provider)),
     options(nitro::ReactProp<std::optional<MapOptions>>::fromRawValue("MapSurface", "options", rawProps, sourceProps.options)),
-    initialCamera(nitro::ReactProp<std::optional<MapCamera>>::fromRawValue("MapSurface", "initialCamera", rawProps, sourceProps.initialCamera)),
+    initialCamera(nitro::ReactProp<std::optional<InitialCamera>>::fromRawValue("MapSurface", "initialCamera", rawProps, sourceProps.initialCamera)),
     initialFit(nitro::ReactProp<std::optional<InitialFit>>::fromRawValue("MapSurface", "initialFit", rawProps, sourceProps.initialFit)),
     onCameraMove(nitro::ReactProp<std::optional<std::function<void(const MapCameraEvent& /* event */)>>>::fromRawValue("MapSurface", "onCameraMove", rawProps, sourceProps.onCameraMove)),
     onReady(nitro::ReactProp<std::optional<std::function<void()>>>::fromRawValue("MapSurface", "onReady", rawProps, sourceProps.onReady)),
     onRendered(nitro::ReactProp<std::optional<std::function<void()>>>::fromRawValue("MapSurface", "onRendered", rawProps, sourceProps.onRendered)),
     onTap(nitro::ReactProp<std::optional<std::function<void(const MapTap& /* event */)>>>::fromRawValue("MapSurface", "onTap", rawProps, sourceProps.onTap)),
     onPoiTap(nitro::ReactProp<std::optional<std::function<void(const MapPoiTap& /* event */)>>>::fromRawValue("MapSurface", "onPoiTap", rawProps, sourceProps.onPoiTap)),
+    onCalloutClose(nitro::ReactProp<std::optional<std::function<void(const std::string& /* markerId */)>>>::fromRawValue("MapSurface", "onCalloutClose", rawProps, sourceProps.onCalloutClose)),
     pinDragEnabled(nitro::ReactProp<std::optional<bool>>::fromRawValue("MapSurface", "pinDragEnabled", rawProps, sourceProps.pinDragEnabled)),
     pinDragPreview(nitro::ReactProp<std::optional<DragPreview>>::fromRawValue("MapSurface", "pinDragPreview", rawProps, sourceProps.pinDragPreview)),
     dropRadius(nitro::ReactProp<std::optional<double>>::fromRawValue("MapSurface", "dropRadius", rawProps, sourceProps.dropRadius)),
@@ -56,6 +57,7 @@ namespace margelo::nitro::mapssession::views {
       case hashString("onRendered"): return true;
       case hashString("onTap"): return true;
       case hashString("onPoiTap"): return true;
+      case hashString("onCalloutClose"): return true;
       case hashString("pinDragEnabled"): return true;
       case hashString("pinDragPreview"): return true;
       case hashString("dropRadius"): return true;

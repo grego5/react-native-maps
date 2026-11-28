@@ -24,6 +24,8 @@ namespace margelo::nitro::mapssession { struct DragPreview; }
 namespace margelo::nitro::mapssession { struct EdgePadding; }
 // Forward declaration of `HybridMapSurfaceSpec` to properly resolve imports.
 namespace margelo::nitro::mapssession { class HybridMapSurfaceSpec; }
+// Forward declaration of `InitialCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct InitialCamera; }
 // Forward declaration of `InitialFit` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct InitialFit; }
 // Forward declaration of `MapCameraEvent` to properly resolve imports.
@@ -68,6 +70,7 @@ namespace margelo::nitro::mapssession { struct RouteDrag; }
 #include "DragPreviewStyle.hpp"
 #include "EdgePadding.hpp"
 #include "HybridMapSurfaceSpec.hpp"
+#include "InitialCamera.hpp"
 #include "InitialFit.hpp"
 #include "MapCamera.hpp"
 #include "MapCameraEvent.hpp"

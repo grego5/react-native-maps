@@ -21,8 +21,8 @@ namespace margelo::nitro::mapssession { struct MapRoute; }
 namespace margelo::nitro::mapssession { enum class MapProvider; }
 // Forward declaration of `MapOptions` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapOptions; }
-// Forward declaration of `MapCamera` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MapCamera; }
+// Forward declaration of `InitialCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct InitialCamera; }
 // Forward declaration of `InitialFit` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct InitialFit; }
 // Forward declaration of `MapCameraEvent` to properly resolve imports.
@@ -39,6 +39,8 @@ namespace margelo::nitro::mapssession { struct MapDragEvent; }
 namespace margelo::nitro::mapssession { struct Coordinate; }
 // Forward declaration of `CameraMove` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct CameraMove; }
+// Forward declaration of `MapCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MapCamera; }
 // Forward declaration of `CameraFit` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct CameraFit; }
 // Forward declaration of `CameraReveal` to properly resolve imports.
@@ -54,21 +56,22 @@ namespace margelo::nitro::mapssession { struct MapFeatureHits; }
 #include "MapProvider.hpp"
 #include "MapOptions.hpp"
 #include <optional>
-#include "MapCamera.hpp"
+#include "InitialCamera.hpp"
 #include "InitialFit.hpp"
 #include "MapCameraEvent.hpp"
 #include <functional>
 #include "MapTap.hpp"
 #include "MapPoiTap.hpp"
+#include <string>
 #include "DragPreview.hpp"
 #include "MapDragEvent.hpp"
 #include <NitroModules/Promise.hpp>
 #include "Coordinate.hpp"
 #include "CameraMove.hpp"
+#include "MapCamera.hpp"
 #include "CameraFit.hpp"
 #include "CameraReveal.hpp"
 #include "MapPoint.hpp"
-#include <string>
 #include "MapFeatureHits.hpp"
 
 namespace margelo::nitro::mapssession {
@@ -106,8 +109,8 @@ namespace margelo::nitro::mapssession {
       virtual void setProvider(MapProvider provider) = 0;
       virtual std::optional<MapOptions> getOptions() = 0;
       virtual void setOptions(const std::optional<MapOptions>& options) = 0;
-      virtual std::optional<MapCamera> getInitialCamera() = 0;
-      virtual void setInitialCamera(const std::optional<MapCamera>& initialCamera) = 0;
+      virtual std::optional<InitialCamera> getInitialCamera() = 0;
+      virtual void setInitialCamera(const std::optional<InitialCamera>& initialCamera) = 0;
       virtual std::optional<InitialFit> getInitialFit() = 0;
       virtual void setInitialFit(const std::optional<InitialFit>& initialFit) = 0;
       virtual std::optional<std::function<void(const MapCameraEvent& /* event */)>> getOnCameraMove() = 0;
@@ -120,6 +123,8 @@ namespace margelo::nitro::mapssession {
       virtual void setOnTap(const std::optional<std::function<void(const MapTap& /* event */)>>& onTap) = 0;
       virtual std::optional<std::function<void(const MapPoiTap& /* event */)>> getOnPoiTap() = 0;
       virtual void setOnPoiTap(const std::optional<std::function<void(const MapPoiTap& /* event */)>>& onPoiTap) = 0;
+      virtual std::optional<std::function<void(const std::string& /* markerId */)>> getOnCalloutClose() = 0;
+      virtual void setOnCalloutClose(const std::optional<std::function<void(const std::string& /* markerId */)>>& onCalloutClose) = 0;
       virtual std::optional<bool> getPinDragEnabled() = 0;
       virtual void setPinDragEnabled(std::optional<bool> pinDragEnabled) = 0;
       virtual std::optional<DragPreview> getPinDragPreview() = 0;

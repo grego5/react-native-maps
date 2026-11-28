@@ -7,10 +7,13 @@ protocol MapPresenter: AnyObject {
   var onSDKTap: ((CLLocationCoordinate2D, CLLocationCoordinate2D, String?) -> Void)? { get set }
   var needsMapTapRecognizer: Bool { get }
   var onPOITap: ((MapPoiTap) -> Void)? { get set }
+  var onCalloutClose: ((String) -> Void)? { get set }
   func setPOITapsEnabled(_ enabled: Bool)
   /// True once, shortly after the SDK selected a point of interest, so the tap recognizer skips that touch.
   func consumePOITap() -> Bool
   func marker(at point: CGPoint) -> (id: String, coordinate: CLLocationCoordinate2D)?
+  /// Closes the marker's callout if it was already open prior to the current tap.
+  func toggleCalloutIfOpen(_ id: String)
   func suspendCameraGestures() -> () -> Void
   /// Called by the SDK; `MapDragGesture` owns it and forwards one `.start` per `.idle`.
   var onCamera: ((MapCameraPhase) -> Void)? { get set }
@@ -51,6 +54,8 @@ extension MapPresenter {
   func consumePOITap() -> Bool { false }
 
   func marker(at point: CGPoint) -> (id: String, coordinate: CLLocationCoordinate2D)? { nil }
+
+  func toggleCalloutIfOpen(_ id: String) {}
 }
 
 enum MapSurfaceError: LocalizedError {

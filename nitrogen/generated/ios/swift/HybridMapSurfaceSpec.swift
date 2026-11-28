@@ -14,13 +14,14 @@ public protocol HybridMapSurfaceSpec_protocol: HybridObject, HybridView {
   var routes: [MapRoute] { get set }
   var provider: MapProvider { get set }
   var options: MapOptions? { get set }
-  var initialCamera: MapCamera? { get set }
+  var initialCamera: InitialCamera? { get set }
   var initialFit: InitialFit? { get set }
   var onCameraMove: ((_ event: MapCameraEvent) -> Void)? { get set }
   var onReady: (() -> Void)? { get set }
   var onRendered: (() -> Void)? { get set }
   var onTap: ((_ event: MapTap) -> Void)? { get set }
   var onPoiTap: ((_ event: MapPoiTap) -> Void)? { get set }
+  var onCalloutClose: ((_ markerId: String) -> Void)? { get set }
   var pinDragEnabled: Bool? { get set }
   var pinDragPreview: DragPreview? { get set }
   var dropRadius: Double? { get set }

@@ -34,16 +34,18 @@ namespace margelo::nitro::mapssession { enum class MapProvider; }
 namespace margelo::nitro::mapssession { struct MapOptions; }
 // Forward declaration of `MapType` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapType; }
-// Forward declaration of `MapCamera` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MapCamera; }
-// Forward declaration of `InitialFit` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct InitialFit; }
+// Forward declaration of `InitialCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct InitialCamera; }
 // Forward declaration of `EdgePadding` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct EdgePadding; }
+// Forward declaration of `InitialFit` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct InitialFit; }
 // Forward declaration of `MapCameraEvent` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapCameraEvent; }
 // Forward declaration of `MapCameraPhase` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapCameraPhase; }
+// Forward declaration of `MapCamera` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MapCamera; }
 // Forward declaration of `MapTap` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapTap; }
 // Forward declaration of `MapPoiTap` to properly resolve imports.
@@ -75,12 +77,13 @@ namespace margelo::nitro::mapssession { struct MapFeatureHits; }
 #include "MapProvider.hpp"
 #include "MapOptions.hpp"
 #include "MapType.hpp"
-#include "MapCamera.hpp"
-#include "InitialFit.hpp"
+#include "InitialCamera.hpp"
 #include "EdgePadding.hpp"
+#include "InitialFit.hpp"
 #include "MapCameraEvent.hpp"
 #include <functional>
 #include "MapCameraPhase.hpp"
+#include "MapCamera.hpp"
 #include "MapTap.hpp"
 #include "MapPoiTap.hpp"
 #include "MapDragEvent.hpp"
@@ -165,11 +168,11 @@ namespace margelo::nitro::mapssession {
     inline void setOptions(const std::optional<MapOptions>& options) noexcept override {
       _swiftPart.setOptions(options);
     }
-    inline std::optional<MapCamera> getInitialCamera() noexcept override {
+    inline std::optional<InitialCamera> getInitialCamera() noexcept override {
       auto __result = _swiftPart.getInitialCamera();
       return __result;
     }
-    inline void setInitialCamera(const std::optional<MapCamera>& initialCamera) noexcept override {
+    inline void setInitialCamera(const std::optional<InitialCamera>& initialCamera) noexcept override {
       _swiftPart.setInitialCamera(initialCamera);
     }
     inline std::optional<InitialFit> getInitialFit() noexcept override {
@@ -213,6 +216,13 @@ namespace margelo::nitro::mapssession {
     }
     inline void setOnPoiTap(const std::optional<std::function<void(const MapPoiTap& /* event */)>>& onPoiTap) noexcept override {
       _swiftPart.setOnPoiTap(onPoiTap);
+    }
+    inline std::optional<std::function<void(const std::string& /* markerId */)>> getOnCalloutClose() noexcept override {
+      auto __result = _swiftPart.getOnCalloutClose();
+      return __result;
+    }
+    inline void setOnCalloutClose(const std::optional<std::function<void(const std::string& /* markerId */)>>& onCalloutClose) noexcept override {
+      _swiftPart.setOnCalloutClose(onCalloutClose);
     }
     inline std::optional<bool> getPinDragEnabled() noexcept override {
       auto __result = _swiftPart.getPinDragEnabled();
