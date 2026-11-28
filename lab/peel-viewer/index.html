@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flexible cord viewer</title>
+<title>Progressive peel viewer</title>
 <style>
   body { box-sizing: border-box; margin: 0 auto; padding: 1rem; max-width: 80rem; font: 16px system-ui, sans-serif; color: #172137; background: #f5f7fc; }
   h1 { margin: 0 0 .5rem; }
@@ -29,17 +29,16 @@
   }
 </style>
 <header>
-<h1>Flexible cord viewer</h1>
+<h1>Progressive peel viewer</h1>
 <p>Start on the route and drag. The lifted cord is blue. Held route segments stay gray.</p>
 </header>
 <main>
 <div class="stage">
-  <canvas id="canvas" width="840" height="630" aria-label="Flexible cord preview"></canvas>
+  <canvas id="canvas" width="840" height="630" aria-label="Progressive peel preview"></canvas>
 </div>
 <aside>
 <div class="controls">
-  <label>Mode <select id="mode"><option value="release">Progressive release</option><option value="flexible">Flexible cord</option></select></label>
-  <label>Bend <select id="bend"><option value="straight-default">Straight</option><option value="sharp-zero">Sharp bend</option><option value="s-default" selected>S-curve</option></select></label>
+  <label>Bend <select id="bend"><option value="straight-default">Straight</option><option value="sharp-zero">Sharp bend</option><option value="s-release" selected>S-curve</option></select></label>
   <label>Pull <input id="pull" type="range" min="-160" max="160" value="0"></label>
   <label><input id="reference" type="checkbox" checked> Original route</label>
   <label><input id="offset" type="checkbox" checked> 32-point lift</label>

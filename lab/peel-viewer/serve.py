@@ -25,7 +25,7 @@ def main():
     handler = partial(ViewerHandler, directory=args.directory)
     with ThreadingHTTPServer(("127.0.0.1", args.port), handler) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
-        print(f"Flexible cord viewer at {url}", flush=True)
+        print(f"Progressive peel viewer at {url}", flush=True)
         if not args.no_open:
             webbrowser.open(url)
         try:

@@ -22,8 +22,12 @@ export interface MapMarker {
   zIndex?: number;
 }
 
+export type DragPreviewStyle = 'simple' | 'peel';
+
 /** Styles the drag preview: connectors from each anchor and the pin at the lifted point. */
 export interface DragPreview {
+  /** Route preview geometry. Defaults to simple connectors. */
+  style?: DragPreviewStyle;
   /** Connector color, hex RGB or RGBA. Defaults to #007AFF. */
   strokeColor?: string;
   /** Connector width in display points. Defaults to 3. */

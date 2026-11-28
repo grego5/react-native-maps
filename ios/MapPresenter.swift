@@ -15,6 +15,9 @@ protocol MapPresenter: AnyObject {
   /// Called by the SDK; `MapDragGesture` owns it and forwards one `.start` per `.idle`.
   var onCamera: ((MapCameraPhase) -> Void)? { get set }
   var camera: MapCamera { get }
+  var flatNorthUp: Bool { get }
+  func hideDraggedRoute(_ id: String)
+  func restoreDraggedRoute(_ id: String)
 
   func apply(_ options: MapOptions?)
   func applyMarkers(_ specs: [MapMarker])

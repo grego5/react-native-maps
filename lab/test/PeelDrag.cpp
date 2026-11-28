@@ -190,7 +190,7 @@ ReleasedFrame readReleaseFrame(const std::vector<uint32_t>& buffer, size_t point
   return frame;
 }
 
-void runReleaseReplay(const Replay& replay) {
+void runReleaseReplay(const Replay& replay, bool dump = false) {
   const auto& route = replay.route;
   const size_t count = route.size() / 2;
   const Point first = replay.targets.front();
@@ -214,6 +214,11 @@ void runReleaseReplay(const Replay& replay) {
     }
     const auto a = readReleaseFrame(buffer, count);
     const auto end = buffer.begin() + 7 + 6 * a.curves.size();
+    if (dump) {
+      std::cout << buffer[0] << ' ' << buffer[1] << ' ' << buffer[2];
+      for (auto it = buffer.begin() + 3; it != end; ++it) std::cout << ' ' << std::bit_cast<float>(*it);
+      std::cout << '\n';
+    }
     if (resting.empty()) resting.assign(buffer.begin(), end);
     if (distance(target, first) == 0) assert(std::equal(buffer.begin(), end, resting.begin(), resting.end()));
     const auto b = readReleaseFrame(subdivided, count);
@@ -724,7 +729,9 @@ int main(int argc, char** argv) {
   assert(argc >= 2);
   if (argc == 3 && std::string(argv[1]) == "--dump") {
     std::cout << std::setprecision(9);
-    runReplay(readReplay(argv[2]), true);
+    const auto replay = readReplay(argv[2]);
+    if (replay.release) runReleaseReplay(replay, true);
+    else runReplay(replay, true);
     return 0;
   }
   for (int i = 1; i < argc; ++i) {

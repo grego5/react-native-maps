@@ -33,9 +33,10 @@ export type ImageSource = MarkerImage | ImageRequireSource;
 export type MapMarker = Omit<NativeMapMarker, 'image'> & { image?: ImageSource };
 export type DragPreview = Omit<NativeDragPreview, 'image'> & { image?: ImageSource };
 export type RouteDrag = (
-  | { anchors: NonNullable<NativeRouteDrag['anchors']>; anchorMarkerIds?: never }
-  | { anchorMarkerIds: NonNullable<NativeRouteDrag['anchorMarkerIds']>; anchors?: never }
-) & { preview?: DragPreview };
+  | { anchors: NonNullable<NativeRouteDrag['anchors']>; anchorMarkerIds?: never; preview?: DragPreview }
+  | { anchorMarkerIds: NonNullable<NativeRouteDrag['anchorMarkerIds']>; anchors?: never; preview?: DragPreview }
+  | { anchors?: never; anchorMarkerIds?: never; preview: DragPreview & { style: 'peel' } }
+);
 export type RouteAppearance = Omit<NativeRouteAppearance, 'drag'> & { drag?: RouteDrag };
 export type MapRoute = Omit<NativeMapRoute, 'drag'> & { drag?: RouteDrag };
 
@@ -169,6 +170,9 @@ function validateStroke({ strokeColor, strokeWidth, dashPattern }: Pick<NativeDr
 }
 
 function validatePreview(preview: NativeDragPreview) {
+  if (preview.style !== undefined && preview.style !== 'simple' && preview.style !== 'peel') {
+    throw new Error('Drag preview style must be simple or peel');
+  }
   validateStroke(preview);
   validateImage(preview.image);
   validateAnchor(preview.anchor);
@@ -199,6 +203,9 @@ function validateRoutes(routes: NativeMapRoute[]) {
       const { anchors, anchorMarkerIds } = route.drag;
       if (anchors !== undefined && anchorMarkerIds === undefined && anchors.length > 0) {
         anchors.forEach(validateCoordinate);
+      } else if (anchors === undefined && anchorMarkerIds === undefined &&
+                 route.drag.preview?.style === 'peel') {
+        // Peel previews and their simple fallback use the route endpoints.
       } else if (anchorMarkerIds === undefined || anchors !== undefined || anchorMarkerIds.length === 0) {
         throw new Error('A draggable route needs either anchors or anchorMarkerIds');
       } else if (anchorMarkerIds.some((id) => typeof id !== 'string' || id.length === 0) ||

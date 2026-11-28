@@ -10,6 +10,8 @@
 #include <fbjni/fbjni.h>
 #include "DragPreview.hpp"
 
+#include "DragPreviewStyle.hpp"
+#include "JDragPreviewStyle.hpp"
 #include "JMapPoint.hpp"
 #include "JMarkerImage.hpp"
 #include "MapPoint.hpp"
@@ -37,6 +39,8 @@ namespace margelo::nitro::mapssession {
     [[nodiscard]]
     DragPreview toCpp() const {
       static const auto clazz = javaClassStatic();
+      static const auto fieldStyle = clazz->getField<JDragPreviewStyle>("style");
+      jni::local_ref<JDragPreviewStyle> style = this->getFieldValue(fieldStyle);
       static const auto fieldStrokeColor = clazz->getField<jni::JString>("strokeColor");
       jni::local_ref<jni::JString> strokeColor = this->getFieldValue(fieldStrokeColor);
       static const auto fieldStrokeWidth = clazz->getField<jni::JDouble>("strokeWidth");
@@ -50,6 +54,7 @@ namespace margelo::nitro::mapssession {
       static const auto fieldOffset = clazz->getField<JMapPoint>("offset");
       jni::local_ref<JMapPoint> offset = this->getFieldValue(fieldOffset);
       return DragPreview(
+        style != nullptr ? std::make_optional(style->toCpp()) : std::nullopt,
         strokeColor != nullptr ? std::make_optional(strokeColor->toStdString()) : std::nullopt,
         strokeWidth != nullptr ? std::make_optional(strokeWidth->value()) : std::nullopt,
         dashPattern != nullptr ? std::make_optional([&]() {
@@ -70,11 +75,12 @@ namespace margelo::nitro::mapssession {
      */
     [[maybe_unused]]
     static jni::local_ref<JDragPreview::javaobject> fromCpp(const DragPreview& value) {
-      using JSignature = JDragPreview(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMapPoint>, jni::alias_ref<JMapPoint>);
+      using JSignature = JDragPreview(jni::alias_ref<JDragPreviewStyle>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMapPoint>, jni::alias_ref<JMapPoint>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
         clazz,
+        value.style.has_value() ? JDragPreviewStyle::fromCpp(value.style.value()) : nullptr,
         value.strokeColor.has_value() ? jni::make_jstring(value.strokeColor.value()) : nullptr,
         value.strokeWidth.has_value() ? jni::JDouble::valueOf(value.strokeWidth.value()) : nullptr,
         value.dashPattern.has_value() ? [&]() {

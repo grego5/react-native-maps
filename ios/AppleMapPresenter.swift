@@ -22,6 +22,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   private var markers = [String: Annotation]()
   private var markerOrder: [String] = []
   private var lines = [String: MKPolyline]()
+  private var hiddenDragLine: MKPolyline?
   private var routeSpecs: [MapRoute] = []
   private typealias RouteStyle = (color: UIColor, width: CGFloat, dash: [NSNumber]?)
   private var routeStyles = [ObjectIdentifier: RouteStyle]()
@@ -156,6 +157,19 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       }
     }
     routeSpecs = input
+  }
+
+  var flatNorthUp: Bool { map.camera.heading == 0 && map.camera.pitch == 0 }
+
+  func hideDraggedRoute(_ id: String) {
+    guard let line = lines[id] else { return }
+    hiddenDragLine = line
+    map.renderer(for: line)?.alpha = 0
+  }
+
+  func restoreDraggedRoute(_ id: String) {
+    if let line = lines[id] { map.renderer(for: line)?.alpha = 1 }
+    hiddenDragLine = nil
   }
 
   private func levelIndex(_ line: MKPolyline) -> Int? {
@@ -322,6 +336,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
     let renderer = MKPolylineRenderer(polyline: line)
     if let style = routeStyles[ObjectIdentifier(line)] { applyStyle(style, to: renderer) }
+    if line === hiddenDragLine { renderer.alpha = 0 }
     renderer.lineJoin = .round
     renderer.lineCap = .round
     return renderer

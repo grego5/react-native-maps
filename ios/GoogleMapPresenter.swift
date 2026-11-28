@@ -93,6 +93,16 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     routeSpecs = specs
   }
 
+  var flatNorthUp: Bool { map.camera.bearing == 0 && map.camera.viewingAngle == 0 }
+
+  func hideDraggedRoute(_ id: String) {
+    lines[id]?.map = nil
+  }
+
+  func restoreDraggedRoute(_ id: String) {
+    lines[id]?.map = map
+  }
+
   /// GMSPolyline dashes are geographic lengths, so they are converted at the camera's current
   /// scale and recomputed when the camera settles.
   private func applyDashes(_ spec: MapRoute, to line: GMSPolyline) {

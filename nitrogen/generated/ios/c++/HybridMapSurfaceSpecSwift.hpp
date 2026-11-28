@@ -26,6 +26,8 @@ namespace margelo::nitro::mapssession { struct MapRoute; }
 namespace margelo::nitro::mapssession { struct RouteDrag; }
 // Forward declaration of `DragPreview` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct DragPreview; }
+// Forward declaration of `DragPreviewStyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
 // Forward declaration of `MapProvider` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapProvider; }
 // Forward declaration of `MapOptions` to properly resolve imports.
@@ -69,6 +71,7 @@ namespace margelo::nitro::mapssession { struct MapFeatureHits; }
 #include "MapRoute.hpp"
 #include "RouteDrag.hpp"
 #include "DragPreview.hpp"
+#include "DragPreviewStyle.hpp"
 #include "MapProvider.hpp"
 #include "MapOptions.hpp"
 #include "MapType.hpp"

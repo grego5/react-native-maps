@@ -10,7 +10,6 @@ context.translate(routeOffsetX, routeOffsetY);
 context.lineJoin = 'round';
 context.lineCap = 'round';
 const status = byId('status');
-const flexibleOutputBytes = 596;
 let output = 0;
 let outputBytes = 0;
 
@@ -47,11 +46,9 @@ function parse(text) {
   const pair = () => [number(), number()];
   expect('peel');
   expect('1');
-  let mode = 'flexible';
   if (tokens[cursor] === 'mode') {
     cursor++;
-    mode = tokens[cursor++];
-    if (!['release', 'flexible'].includes(mode)) throw new Error('Unknown drag mode');
+    if (tokens[cursor++] !== 'release') throw new Error('Unsupported trace mode');
   }
   expect('offset');
   const offset = pair();
@@ -64,11 +61,11 @@ function parse(text) {
   if (cursor !== tokens.length || targets.some(([time], index) => time < (targets[index - 1]?.[0] ?? 0))) {
     throw new Error('Invalid trace timestamps or trailing data');
   }
-  return {offset, route, press, targets, mode};
+  return {offset, route, press, targets};
 }
 
-function serialize({offset, route, press, targets, mode}) {
-  return ['peel 1', ...(mode === 'release' ? ['mode release'] : []), 'offset ' + offset.join(' '), 'route ' + route.length,
+function serialize({offset, route, press, targets}) {
+  return ['peel 1', 'mode release', 'offset ' + offset.join(' '), 'route ' + route.length,
     ...route.map((point) => point.join(' ')), 'press ' + press.join(' '),
     'targets ' + targets.length, ...targets.map((target) => target.join(' ')), ''].join('\n');
 }
@@ -83,19 +80,16 @@ function start(next) {
   const xy = Float32Array.from(next.route.flat());
   const input = model._malloc(xy.byteLength);
   model.HEAPF32.set(xy, input / 4);
-  const release = next.mode === 'release';
-  const nextBytes = release ? model._peelReleaseOutputBytes(next.route.length) : flexibleOutputBytes;
+  const nextBytes = model._peelReleaseOutputBytes(next.route.length);
   const nextOutput = nextBytes && model._malloc(nextBytes);
   const argumentsForStart = [input, next.route.length, ...next.press, ...next.targets[0].slice(1)];
-  const nextSession = nextOutput && (release ? model._peelReleaseStart(...argumentsForStart)
-    : model._peelDragStart(...argumentsForStart, nextOutput, nextBytes));
+  const nextSession = nextOutput && model._peelReleaseStart(...argumentsForStart);
   model._free(input);
   if (!nextSession) {
     model._free(nextOutput);
     throw new Error('The model could not start this route');
   }
-  if (trace?.mode === 'release') model._peelReleaseDestroy(session);
-  else model._peelDragDestroy(session);
+  model._peelReleaseDestroy(session);
   model._free(output);
   output = nextOutput;
   outputBytes = nextBytes;
@@ -108,8 +102,7 @@ function start(next) {
 
 function show(index) {
   const [, x, y] = trace.targets[index];
-  const step = trace.mode === 'release' ? model._peelReleaseStep : model._peelDragStep;
-  if (!step(session, x, y, output, outputBytes)) {
+  if (!model._peelReleaseStep(session, x, y, output, outputBytes)) {
     throw new Error('The model rejected this target');
   }
   frame = index;
@@ -142,66 +135,40 @@ function draw() {
     context.setLineDash([]);
   }
 
-  const release = trace.mode === 'release';
-  let targetX;
-  let targetY;
-  if (release) {
-    const leftHeldCount = model.HEAPU32[output / 4 + 1];
-    const rightHeldStart = model.HEAPU32[output / 4 + 2];
-    const header = model.HEAPF32.subarray(output / 4 + 3, output / 4 + 7);
-    const [pinX, pinY, startX, startY] = header;
-    targetX = pinX;
-    targetY = pinY;
-    const curves = model.HEAPF32.subarray(output / 4 + 7, output / 4 + 7 + count * 6);
-    const endX = curves[count * 6 - 2];
-    const endY = curves[count * 6 - 1];
+  const leftHeldCount = model.HEAPU32[output / 4 + 1];
+  const rightHeldStart = model.HEAPU32[output / 4 + 2];
+  const header = model.HEAPF32.subarray(output / 4 + 3, output / 4 + 7);
+  const [targetX, targetY, startX, startY] = header;
+  const curves = model.HEAPF32.subarray(output / 4 + 7, output / 4 + 7 + count * 6);
+  const endX = curves[count * 6 - 2];
+  const endY = curves[count * 6 - 1];
 
-    if (leftHeldCount > 0) {
-      context.beginPath();
-      context.moveTo(...trace.route[0]);
-      for (let i = 1; i < leftHeldCount; i++) context.lineTo(...trace.route[i]);
-      context.lineTo(startX, startY);
-      context.strokeStyle = '#53647d';
-      context.lineWidth = 4;
-      context.stroke();
-    }
-    if (rightHeldStart < trace.route.length) {
-      context.beginPath();
-      context.moveTo(endX, endY);
-      for (let i = rightHeldStart; i < trace.route.length; i++) context.lineTo(...trace.route[i]);
-      context.strokeStyle = '#53647d';
-      context.lineWidth = 4;
-      context.stroke();
-    }
+  if (leftHeldCount > 0) {
     context.beginPath();
-    context.moveTo(startX, startY);
-    for (let curve = 0; curve < count; curve++) {
-      const i = curve * 6;
-      context.bezierCurveTo(...curves.subarray(i, i + 6));
-    }
-    context.strokeStyle = '#1b55b4';
+    context.moveTo(...trace.route[0]);
+    for (let i = 1; i < leftHeldCount; i++) context.lineTo(...trace.route[i]);
+    context.lineTo(startX, startY);
+    context.strokeStyle = '#53647d';
     context.lineWidth = 4;
-    context.stroke();
-  } else {
-    const values = model.HEAPF32.subarray(output / 4 + 1, output / 4 + 5 + count * 6);
-    context.beginPath();
-    context.moveTo(...startPoint);
-    for (let curve = 0; curve < count; curve++) {
-      const i = 4 + curve * 6;
-      context.bezierCurveTo(...values.subarray(i, i + 6));
-    }
-    context.strokeStyle = '#1b55b4';
-    context.lineWidth = 4;
-    context.stroke();
-
-    const [grabX, grabY, x, y] = values;
-    targetX = x;
-    targetY = y;
-    context.beginPath();
-    context.moveTo(grabX, grabY);
-    context.lineTo(targetX, targetY);
     context.stroke();
   }
+  if (rightHeldStart < trace.route.length) {
+    context.beginPath();
+    context.moveTo(endX, endY);
+    for (let i = rightHeldStart; i < trace.route.length; i++) context.lineTo(...trace.route[i]);
+    context.strokeStyle = '#53647d';
+    context.lineWidth = 4;
+    context.stroke();
+  }
+  context.beginPath();
+  context.moveTo(startX, startY);
+  for (let curve = 0; curve < count; curve++) {
+    const i = curve * 6;
+    context.bezierCurveTo(...curves.subarray(i, i + 6));
+  }
+  context.strokeStyle = '#1b55b4';
+  context.lineWidth = 4;
+  context.stroke();
 
   context.beginPath();
   context.moveTo(targetX, targetY);
@@ -215,7 +182,7 @@ function draw() {
 
 function record(press) {
   const offset = [0, byId('offset').checked ? -32 : 0];
-  start({offset, route: preset.route, press, mode: byId('mode').value, targets: [[0, press[0] + offset[0], press[1] + offset[1]]]});
+  start({offset, route: preset.route, press, targets: [[0, press[0] + offset[0], press[1] + offset[1]]]});
   recordedAt = performance.now();
 }
 
@@ -316,7 +283,6 @@ byId('import').addEventListener('change', async (event) => {
       const replay = parse(await file.text());
       if (ticket !== selection) return;
       start(replay);
-      byId('mode').value = replay.mode;
       preset = replay;
       byId('offset').checked = replay.offset[0] === 0 && replay.offset[1] === -32;
       byId('pull').value = 0;
@@ -330,13 +296,11 @@ byId('import').addEventListener('change', async (event) => {
 async function loadPreset() {
   const ticket = ++selection;
   try {
-    const bend = byId('bend').value;
-    const fixture = bend === 's-default' && byId('mode').value === 'release' ? 's-release' : bend;
+    const fixture = byId('bend').value;
     const response = await fetch('fixtures/' + fixture + '.peel');
     if (!response.ok) throw new Error('Could not load the replay fixture');
     const replay = parse(await response.text());
     if (ticket !== selection) return;
-    replay.mode = byId('mode').value;
     start(replay);
     preset = replay;
     byId('offset').checked = replay.offset[1] === -32;
@@ -346,9 +310,4 @@ async function loadPreset() {
   }
 }
 byId('bend').addEventListener('change', loadPreset);
-byId('mode').addEventListener('change', () => {
-  if (!preset) return;
-  byId('pull').value = 0;
-  start({...preset, mode: byId('mode').value});
-});
 await loadPreset();

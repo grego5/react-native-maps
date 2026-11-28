@@ -5,6 +5,7 @@ import android.app.Instrumentation
 import android.os.Bundle
 import android.util.Base64
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.abs
 
 class PeelDragSmoke : Instrumentation() {
@@ -35,21 +36,22 @@ class PeelDragSmoke : Instrumentation() {
     ReactNativeMapsOnLoad.initializeNative()
     val fixture = decode("fixture").trim().split(Regex("\\s+"))
     val expected = decode("frames").trim().lines()
-    val pointCount = fixture[6].toInt()
-    val route = FloatArray(pointCount * 2) { fixture[7 + it].toFloat() }
-    val press = 8 + route.size
+    val header = if (fixture[2] == "mode") 8 else 6
+    val pointCount = fixture[header].toInt()
+    val route = FloatArray(pointCount * 2) { fixture[header + 1 + it].toFloat() }
+    val press = header + 2 + route.size
     val targets = press + 4
     check(expected.size == fixture[targets - 1].toInt())
-    fun start(buffer: ByteBuffer): Long = PeelDragBridge.start(
+    fun open(buffer: ByteBuffer): Long = PeelDragBridge.startRelease(
       route, fixture[press].toFloat(), fixture[press + 1].toFloat(),
-      fixture[targets + 1].toFloat(), fixture[targets + 2].toFloat(), buffer
+      fixture[targets + 1].toFloat(), fixture[targets + 2].toFloat(), buffer,
     )
 
-    check(start(ByteBuffer.allocateDirect(8)) == 0L)
-    check(start(ByteBuffer.allocate(596)) == 0L)
+    check(open(ByteBuffer.allocateDirect(8)) == 0L)
+    check(open(ByteBuffer.allocate(596)) == 0L)
     repeat(50) {
-      val buffer = PeelDragBridge.allocateOutput()
-      val session = start(buffer)
+      val buffer = ByteBuffer.allocateDirect(PeelDragBridge.releaseOutputBytes(pointCount)).order(ByteOrder.nativeOrder())
+      val session = open(buffer)
       check(session != 0L)
       try {
         for ((index, line) in expected.withIndex()) {
@@ -57,8 +59,9 @@ class PeelDragSmoke : Instrumentation() {
           check(PeelDragBridge.step(session, fixture[target + 1].toFloat(), fixture[target + 2].toFloat()))
           val frame = line.trim().split(Regex("\\s+"))
           val count = buffer.getInt(0)
-          check(count == frame[0].toInt() && frame.size == 5 + count * 6)
-          for (coordinate in 1 until frame.size) {
+          check(count == frame[0].toInt() && frame.size == 7 + count * 6)
+          for (word in 1..2) check(buffer.getInt(word * 4) == frame[word].toInt())
+          for (coordinate in 3 until frame.size) {
             check(abs(buffer.getFloat(coordinate * 4) - frame[coordinate].toFloat()) < 0.001f)
           }
         }

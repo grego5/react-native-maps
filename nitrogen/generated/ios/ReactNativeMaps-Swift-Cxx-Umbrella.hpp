@@ -16,6 +16,8 @@ namespace margelo::nitro::mapssession { struct CameraMove; }
 namespace margelo::nitro::mapssession { enum class CameraReveal; }
 // Forward declaration of `Coordinate` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct Coordinate; }
+// Forward declaration of `DragPreviewStyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
 // Forward declaration of `DragPreview` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct DragPreview; }
 // Forward declaration of `EdgePadding` to properly resolve imports.
@@ -63,6 +65,7 @@ namespace margelo::nitro::mapssession { struct RouteDrag; }
 #include "CameraReveal.hpp"
 #include "Coordinate.hpp"
 #include "DragPreview.hpp"
+#include "DragPreviewStyle.hpp"
 #include "EdgePadding.hpp"
 #include "HybridMapSurfaceSpec.hpp"
 #include "InitialFit.hpp"

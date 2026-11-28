@@ -20,6 +20,9 @@ import java.util.Objects
 data class DragPreview(
   @DoNotStrip
   @Keep
+  val style: DragPreviewStyle?,
+  @DoNotStrip
+  @Keep
   val strokeColor: String?,
   @DoNotStrip
   @Keep
@@ -42,7 +45,8 @@ data class DragPreview(
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is DragPreview) return false
-    return Objects.deepEquals(this.strokeColor, other.strokeColor)
+    return Objects.deepEquals(this.style, other.style)
+      && Objects.deepEquals(this.strokeColor, other.strokeColor)
       && Objects.deepEquals(this.strokeWidth, other.strokeWidth)
       && Objects.deepEquals(this.dashPattern, other.dashPattern)
       && Objects.deepEquals(this.image, other.image)
@@ -52,6 +56,7 @@ data class DragPreview(
 
   override fun hashCode(): Int {
     return arrayOf<Any?>(
+      style,
       strokeColor,
       strokeWidth,
       dashPattern,
@@ -69,8 +74,8 @@ data class DragPreview(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(strokeColor: String?, strokeWidth: Double?, dashPattern: DoubleArray?, image: MarkerImage?, anchor: MapPoint?, offset: MapPoint?): DragPreview {
-      return DragPreview(strokeColor, strokeWidth, dashPattern, image, anchor, offset)
+    private fun fromCpp(style: DragPreviewStyle?, strokeColor: String?, strokeWidth: Double?, dashPattern: DoubleArray?, image: MarkerImage?, anchor: MapPoint?, offset: MapPoint?): DragPreview {
+      return DragPreview(style, strokeColor, strokeWidth, dashPattern, image, anchor, offset)
     }
   }
 }

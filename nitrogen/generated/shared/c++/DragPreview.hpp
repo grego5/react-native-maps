@@ -28,13 +28,16 @@
 #error NitroModules cannot be found! Are you sure you installed NitroModules properly?
 #endif
 
+// Forward declaration of `DragPreviewStyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
 // Forward declaration of `MarkerImage` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MarkerImage; }
 // Forward declaration of `MapPoint` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapPoint; }
 
-#include <string>
+#include "DragPreviewStyle.hpp"
 #include <optional>
+#include <string>
 #include <vector>
 #include "MarkerImage.hpp"
 #include "MapPoint.hpp"
@@ -46,6 +49,7 @@ namespace margelo::nitro::mapssession {
    */
   struct DragPreview final {
   public:
+    std::optional<DragPreviewStyle> style     SWIFT_PRIVATE;
     std::optional<std::string> strokeColor     SWIFT_PRIVATE;
     std::optional<double> strokeWidth     SWIFT_PRIVATE;
     std::optional<std::vector<double>> dashPattern     SWIFT_PRIVATE;
@@ -55,7 +59,7 @@ namespace margelo::nitro::mapssession {
 
   public:
     DragPreview() = default;
-    explicit DragPreview(std::optional<std::string> strokeColor, std::optional<double> strokeWidth, std::optional<std::vector<double>> dashPattern, std::optional<MarkerImage> image, std::optional<MapPoint> anchor, std::optional<MapPoint> offset): strokeColor(strokeColor), strokeWidth(strokeWidth), dashPattern(dashPattern), image(image), anchor(anchor), offset(offset) {}
+    explicit DragPreview(std::optional<DragPreviewStyle> style, std::optional<std::string> strokeColor, std::optional<double> strokeWidth, std::optional<std::vector<double>> dashPattern, std::optional<MarkerImage> image, std::optional<MapPoint> anchor, std::optional<MapPoint> offset): style(style), strokeColor(strokeColor), strokeWidth(strokeWidth), dashPattern(dashPattern), image(image), anchor(anchor), offset(offset) {}
 
   public:
     friend bool operator==(const DragPreview& lhs, const DragPreview& rhs) = default;
@@ -71,6 +75,7 @@ namespace margelo::nitro {
     static inline margelo::nitro::mapssession::DragPreview fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
       jsi::Object obj = arg.asObject(runtime);
       return margelo::nitro::mapssession::DragPreview(
+        JSIConverter<std::optional<margelo::nitro::mapssession::DragPreviewStyle>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "style"))),
         JSIConverter<std::optional<std::string>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strokeColor"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strokeWidth"))),
         JSIConverter<std::optional<std::vector<double>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "dashPattern"))),
@@ -81,6 +86,7 @@ namespace margelo::nitro {
     }
     static inline jsi::Value toJSI(jsi::Runtime& runtime, const margelo::nitro::mapssession::DragPreview& arg) {
       jsi::Object obj(runtime);
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "style"), JSIConverter<std::optional<margelo::nitro::mapssession::DragPreviewStyle>>::toJSI(runtime, arg.style));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "strokeColor"), JSIConverter<std::optional<std::string>>::toJSI(runtime, arg.strokeColor));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "strokeWidth"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.strokeWidth));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "dashPattern"), JSIConverter<std::optional<std::vector<double>>>::toJSI(runtime, arg.dashPattern));
@@ -97,6 +103,7 @@ namespace margelo::nitro {
       if (!nitro::isPlainObject(runtime, obj)) {
         return false;
       }
+      if (!JSIConverter<std::optional<margelo::nitro::mapssession::DragPreviewStyle>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "style")))) return false;
       if (!JSIConverter<std::optional<std::string>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strokeColor")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strokeWidth")))) return false;
       if (!JSIConverter<std::optional<std::vector<double>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "dashPattern")))) return false;

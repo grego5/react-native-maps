@@ -16,6 +16,8 @@ namespace margelo::nitro::mapssession { struct CameraMove; }
 namespace margelo::nitro::mapssession { enum class CameraReveal; }
 // Forward declaration of `Coordinate` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct Coordinate; }
+// Forward declaration of `DragPreviewStyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
 // Forward declaration of `DragPreview` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct DragPreview; }
 // Forward declaration of `EdgePadding` to properly resolve imports.
@@ -65,6 +67,7 @@ namespace ReactNativeMaps { class HybridMapSurfaceSpec_cxx; }
 #include "CameraReveal.hpp"
 #include "Coordinate.hpp"
 #include "DragPreview.hpp"
+#include "DragPreviewStyle.hpp"
 #include "EdgePadding.hpp"
 #include "HybridMapSurfaceSpec.hpp"
 #include "InitialFit.hpp"
@@ -245,6 +248,21 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.has_value();
   }
   inline std::vector<std::string> get_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<DragPreviewStyle>
+  /**
+   * Specialized version of `std::optional<DragPreviewStyle>`.
+   */
+  using std__optional_DragPreviewStyle_ = std::optional<DragPreviewStyle>;
+  inline std::optional<DragPreviewStyle> create_std__optional_DragPreviewStyle_(const DragPreviewStyle& value) noexcept {
+    return std::optional<DragPreviewStyle>(value);
+  }
+  inline bool has_value_std__optional_DragPreviewStyle_(const std::optional<DragPreviewStyle>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline DragPreviewStyle get_std__optional_DragPreviewStyle_(const std::optional<DragPreviewStyle>& optional) noexcept {
     return optional.value();
   }
   

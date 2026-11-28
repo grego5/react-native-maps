@@ -18,9 +18,24 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     /// Every draggable route under the press, nearest first, fixed for the whole drag.
     let routeIds: [String]
     var point: CGPoint
-    /// Chosen at drag start, so a preview-only route update never changes or cancels the drag.
     let preview: DragPreview?
     let image: PreviewImage?
+    let cord: Cord?
+  }
+
+  private final class Cord {
+    let bridge: PeelDragBridge
+    let points: [CGPoint]
+    var hidden = false
+
+    init(bridge: PeelDragBridge, points: [CGPoint]) {
+      self.bridge = bridge
+      self.points = points
+    }
+
+    func move(to point: CGPoint) -> Bool {
+      bridge.step(targetX: Float(point.x), targetY: Float(point.y))
+    }
   }
 
   private final class PreviewOverlay: UIView {
@@ -57,6 +72,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   var dropRadius: Double = 0
   private var active: Drag?
   private var cameraMoving = false
+  private var pendingDraw: CADisplayLink?
   private var restoreCameraGestures: (() -> Void)?
 
   var pinEnabled = false {
@@ -101,6 +117,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     }
     preview.fillColor = nil
     preview.lineCap = .round
+    preview.lineJoin = .round
     dot.bounds = CGRect(x: 0, y: 0, width: 12, height: 12)
     dot.path = UIBezierPath(ovalIn: dot.bounds).cgPath
     dot.isHidden = true
@@ -127,6 +144,10 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     if let drag = active, let route = drag.route {
       guard let updated = routes.first(where: { $0.id == route.id }),
             updated.drag?.anchorMarkerIds == route.drag?.anchorMarkerIds,
+            sameRouteGeometry(updated.coordinates, route.coordinates),
+            updated.strokeWidth == route.strokeWidth, updated.strokeColor == route.strokeColor,
+            updated.zIndex == route.zIndex, updated.dashPattern == route.dashPattern,
+            samePreview(updated.drag?.preview, route.drag?.preview),
             let anchors = resolveAnchors(updated), sameRouteGeometry(anchors, drag.anchors) else {
         cancel()
         return
@@ -229,19 +250,24 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
       let image = preview?.image.flatMap { previewImages[MarkerImages.Key($0)] }
       let drag = Drag(
         route: route, anchors: anchors, projectedAnchors: anchors.map { presenter.project($0.location) },
-        routeIds: routeIds, point: offsetPoint(finger, preview: preview), preview: preview, image: image
+        routeIds: routeIds, point: offsetPoint(finger, preview: preview), preview: preview, image: image,
+        cord: route.flatMap { startCord($0, press: finger, target: offsetPoint(finger, preview: preview), presenter: presenter) }
       )
       active = drag
-      style(for: drag.preview)
+      style(for: drag)
       displayPin(for: drag)
       draw(drag)
       emit(drag, phase: .start)
     case .changed:
       guard gesture.numberOfTouches == 1 else { cancel(); return }
       guard var drag = active else { return }
-      drag.point = offsetPoint(finger, preview: drag.preview)
-      active = drag
-      draw(drag)
+      let point = offsetPoint(finger, preview: drag.preview)
+      if point != drag.point {
+        drag.point = point
+        if let cord = drag.cord, !cord.move(to: point) { cancel(); return }
+        active = drag
+        scheduleDraw()
+      }
       emit(drag, phase: .move)
     case .ended:
       acceptedRouteIds = nil
@@ -258,6 +284,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private func dragRouteIds(at point: CGPoint, presenter: any MapPresenter) -> [String] {
     let draggable = routes.filter { route in
       guard let config = route.drag else { return false }
+      if config.preview?.style == .peel { return true }
       return config.anchorMarkerIds?.allSatisfy { markerCoordinates[$0] != nil } ?? (config.anchors != nil)
     }
     return routeHits(routes: draggable, near: point, forDrag: true, project: presenter.project)
@@ -266,7 +293,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private func viewportChanged() {
     acceptedRouteIds = nil
     guard let presenter, var drag = active else { return }
-    guard !overlay.bounds.isEmpty else {
+    guard drag.cord == nil, !overlay.bounds.isEmpty else {
       cancel()
       return
     }
@@ -291,7 +318,8 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
       markerCoordinates[marker.id] = marker.coordinate
     }
     acceptedRouteIds = nil
-    if let drag = active, let route = drag.route, route.drag?.anchorMarkerIds != nil {
+    if let drag = active, let route = drag.route,
+       route.drag?.preview?.style != .peel, route.drag?.anchorMarkerIds != nil {
       guard let anchors = resolveAnchors(route), sameRouteGeometry(anchors, drag.anchors) else {
         cancel()
         return
@@ -302,6 +330,10 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   /// A route with marker anchors can drag once every connected marker is present.
   private func resolveAnchors(_ route: MapRoute) -> [Coordinate]? {
     guard let config = route.drag else { return nil }
+    if config.preview?.style == .peel {
+      guard let first = route.coordinates.first, let last = route.coordinates.last else { return nil }
+      return [first, last]
+    }
     guard let ids = config.anchorMarkerIds else { return config.anchors }
     var anchors: [Coordinate] = []
     anchors.reserveCapacity(ids.count)
@@ -339,6 +371,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private func finish(_ phase: MapDragPhase) {
     guard let drag = active else { return }
     active = nil
+    pendingDraw?.invalidate()
+    pendingDraw = nil
+    if drag.cord != nil, let route = drag.route { presenter?.restoreDraggedRoute(route.id) }
     let restore = restoreCameraGestures
     restoreCameraGestures = nil
     restore?()
@@ -375,14 +410,55 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     }
   }
 
-  private func style(for preview: DragPreview?) {
+  private func samePreview(_ a: DragPreview?, _ b: DragPreview?) -> Bool {
+    switch (a, b) {
+    case (nil, nil): return true
+    case let (a?, b?):
+      return a.style == b.style &&
+        a.strokeColor == b.strokeColor && a.strokeWidth == b.strokeWidth && a.dashPattern == b.dashPattern &&
+        a.offset?.x == b.offset?.x && a.offset?.y == b.offset?.y &&
+        a.anchor?.x == b.anchor?.x && a.anchor?.y == b.anchor?.y &&
+        a.image.map(MarkerImages.Key.init) == b.image.map(MarkerImages.Key.init)
+    default: return false
+    }
+  }
+
+  private func scheduleDraw() {
+    guard pendingDraw == nil else { return }
+    let link = CADisplayLink(target: self, selector: #selector(drawOnDisplay(_:)))
+    pendingDraw = link
+    link.add(to: .main, forMode: .common)
+  }
+
+  @objc private func drawOnDisplay(_ link: CADisplayLink) {
+    link.invalidate()
+    pendingDraw = nil
+    if let drag = active { draw(drag) }
+  }
+
+  private func startCord(_ route: MapRoute, press: CGPoint, target: CGPoint, presenter: any MapPresenter) -> Cord? {
+    guard let preview = route.drag?.preview, preview.style == .peel,
+          presenter.flatNorthUp, route.dashPattern == nil, route.lineColor.cgColor.alpha == 1 else { return nil }
+    let points = route.coordinates.map { presenter.project($0.location) }
+    guard !points.isEmpty else { return nil }
+    guard let bridge = PeelDragBridge(
+      route: points.flatMap { [Float($0.x), Float($0.y)] },
+      pressX: Float(press.x), pressY: Float(press.y),
+      targetX: Float(target.x), targetY: Float(target.y)
+    ) else { return nil }
+    return Cord(bridge: bridge, points: points)
+  }
+
+  private func style(for drag: Drag) {
+    let preview = drag.preview
     let color = preview?.strokeColor.map(parseHexColor) ?? UIColor.systemBlue
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     self.preview.frame = overlay.bounds
-    self.preview.strokeColor = color.cgColor
-    self.preview.lineWidth = CGFloat(preview?.strokeWidth ?? 3)
-    self.preview.lineDashPattern = preview?.dashPattern?.map { NSNumber(value: $0) }
+    self.preview.strokeColor = (drag.cord != nil ? drag.route?.lineColor ?? color : color).cgColor
+    self.preview.lineWidth = drag.cord != nil ? drag.route?.lineWidth ?? 4 : CGFloat(preview?.strokeWidth ?? 3)
+    self.preview.lineCap = .round
+    self.preview.lineDashPattern = drag.cord == nil ? preview?.dashPattern?.map { NSNumber(value: $0) } : nil
     dot.fillColor = color.cgColor
     CATransaction.commit()
   }
@@ -390,7 +466,37 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private func draw(_ drag: Drag) {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    if !drag.projectedAnchors.isEmpty {
+    if let cord = drag.cord, let route = drag.route, let presenter {
+      let output = cord.bridge.output
+      func point(_ index: Int) -> CGPoint {
+        CGPoint(x: CGFloat(output.load(fromByteOffset: index * 4, as: Float.self)),
+                y: CGFloat(output.load(fromByteOffset: (index + 1) * 4, as: Float.self)))
+      }
+      let count = Int(output.load(as: UInt32.self))
+      let path = CGMutablePath()
+      let leftCount = min(Int(output.load(fromByteOffset: 4, as: UInt32.self)), cord.points.count)
+      let rightStart = min(Int(output.load(fromByteOffset: 8, as: UInt32.self)), cord.points.count)
+      let start = point(5)
+      if leftCount > 0 {
+        path.move(to: cord.points[0])
+        for index in 1..<leftCount { path.addLine(to: cord.points[index]) }
+        path.addLine(to: start)
+      } else {
+        path.move(to: start)
+      }
+      for index in 0..<count {
+        let i = 7 + index * 6
+        path.addCurve(to: point(i + 4), control1: point(i), control2: point(i + 2))
+      }
+      for index in rightStart..<cord.points.count {
+        path.addLine(to: cord.points[index])
+      }
+      preview.path = path
+      if !cord.hidden {
+        cord.hidden = true
+        presenter.hideDraggedRoute(route.id)
+      }
+    } else if !drag.projectedAnchors.isEmpty {
       let path = UIBezierPath()
       for anchor in drag.projectedAnchors {
         path.move(to: anchor)

@@ -2,9 +2,11 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented, provider runtime verification pending. See the [validation guide](../docs/validation.md#progressive-peel).
 
 Complexity: High
+
+The whole-route variant described in this original task was later retired. The current public option is `drag.preview.style: "peel"`.
 
 ## Objective
 

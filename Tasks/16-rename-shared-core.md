@@ -19,7 +19,7 @@ Move the shared C++ sources from `native/` to `core/` before [task 17](17-native
 
 - The tracked files under `native/` and the root [package manifest](../package.json).
 - [Android CMake](../android/CMakeLists.txt), [JNI adapter](../android/src/main/cpp/PeelDragJni.cpp), [podspec](../ReactNativeMaps.podspec), and [Swift module map](../ios/PeelDragNative/module.modulemap).
-- The [C++ test runner](../lab/run-cpp-tests.ps1), [viewer launcher](../lab/run-peel-viewer.ps1), and [validation guide](../docs/validation.md#flexible-cord).
+- The [C++ test runner](../lab/run-cpp-tests.ps1), [viewer launcher](../lab/run-peel-viewer.ps1), and [validation guide](../docs/validation.md#progressive-peel).
 
 ## Current behavior to preserve
 
@@ -44,7 +44,7 @@ Make the move and its consumer path changes atomically. Keep generated bindings 
 ## Validation
 
 - Run `pwsh -File lab/run-cpp-tests.ps1`, build the viewer with `pwsh -File lab/run-peel-viewer.ps1`, and inspect `npm pack --dry-run`.
-- Refresh the example with `npm ci --install-links`. Build the Android library and available iOS pod variants and run the bridge checks in the [validation guide](../docs/validation.md#flexible-cord). Record unavailable platform checks separately.
+- Refresh the example with `npm ci --install-links`. Build the Android library and available iOS pod variants and run the bridge checks in the [validation guide](../docs/validation.md#progressive-peel). Record unavailable platform checks separately.
 
 ## Completion criteria
 

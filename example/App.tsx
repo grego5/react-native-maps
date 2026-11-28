@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import {
@@ -139,7 +139,27 @@ const routes: MapRoute[] = [
   },
 ];
 
-const solidRoutes = routes.map(({ dashPattern: _, ...route }) => route);
+type PreviewMode = 'simple' | 'peel';
+
+function demoRoutes(mode: PreviewMode, dashed: boolean, multiple: boolean): MapRoute[] {
+  return routes.map((route) => {
+    if (route.id === 'route-outline' && !multiple) {
+      const { drag: _, ...background } = route;
+      return background;
+    }
+    if (route.id === 'route' && mode !== 'simple') {
+      return {
+        ...route,
+        drag: { preview: { ...routePreview, style: 'peel' } },
+      };
+    }
+    if (route.id === 'connector' && !dashed) {
+      const { dashPattern: _, ...solid } = route;
+      return solid;
+    }
+    return route;
+  });
+}
 
 const hidePoiStyle = JSON.stringify([{ featureType: 'poi', stylers: [{ visibility: 'off' }] }]);
 const toPoint = ({ latitude, longitude }: MapTap['coordinate']) =>
@@ -186,6 +206,9 @@ function MapDemo() {
   const [tapEvent, setTapEvent] = useState('none');
   const [poiEvent, setPoiEvent] = useState('none');
   const [dragEvent, setDragEvent] = useState('none');
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('peel');
+  const [multipleRoutes, setMultipleRoutes] = useState(false);
+  const visibleRoutes = useMemo(() => demoRoutes(previewMode, dashed, multipleRoutes), [previewMode, dashed, multipleRoutes]);
   const [cameraEvent, setCameraEvent] = useState('none');
 
   const report = useCallback((error: unknown) => setStatus(String(error)), []);
@@ -237,7 +260,7 @@ function MapDemo() {
           <MapSurface
             provider={provider}
             markers={markers}
-            routes={dashed ? routes : solidRoutes}
+            routes={visibleRoutes}
             style={styles.map}
             onLayout={onMapLayout}
             onRef={setMap}
@@ -453,6 +476,16 @@ function MapDemo() {
 
             {section === 'Routes' && (
               <>
+                <Row>
+                  <Button title="Simple" onPress={() => setPreviewMode('simple')} />
+                  <Button title="Progressive peel" onPress={() => setPreviewMode('peel')} />
+                </Row>
+                <Row>
+                  <Button
+                    title={multipleRoutes ? 'Use layered route' : 'Test multiple draggable routes'}
+                    onPress={() => setMultipleRoutes(!multipleRoutes)}
+                  />
+                </Row>
                 <Row>
                   <Button
                     title={dashed ? 'Solid connector' : 'Dashed connector'}

@@ -16,8 +16,8 @@ foreach ($test in Get-ChildItem (Join-Path $PSScriptRoot 'test') -Filter '*.cpp'
   & $executable @testArguments
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   if ($test.BaseName -eq 'PeelDrag') {
-    $smoke = Join-Path $PSScriptRoot 'test/fixtures/peel/straight-default.peel'
-    & $executable --dump $smoke | Set-Content (Join-Path $output 'peel-frames.txt') -Encoding utf8
+    $releaseSmoke = Join-Path $PSScriptRoot 'test/fixtures/peel/s-release.peel'
+    & $executable --dump $releaseSmoke | Set-Content (Join-Path $output 'peel-release-frames.txt') -Encoding utf8
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   }
   Write-Output "$($test.BaseName) passed"

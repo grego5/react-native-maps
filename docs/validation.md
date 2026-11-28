@@ -27,17 +27,17 @@ pwsh -File lab/run-cpp-tests.ps1
 
 The runner compiles and runs the sources in [`lab/test/`](../lab/test/). It writes executables to `lab/build/cpp-tests/`.
 
-## Flexible cord
+## Progressive peel
 
-Run `pwsh -File lab/run-cpp-tests.ps1` for the shared model and `pwsh -File lab/run-peel-viewer.ps1` for the browser. See the [viewer guide](../lab/peel-viewer/README.md) for trace export and replay. The headless runner writes the expected smoke frames to `lab/build/cpp-tests/peel-frames.txt`.
+Run `pwsh -File lab/run-cpp-tests.ps1` for the shared model and `pwsh -File lab/run-peel-viewer.ps1` for the browser. See the [viewer guide](../lab/peel-viewer/README.md) for trace export and replay. The headless runner writes the expected smoke frames to `lab/build/cpp-tests/peel-release-frames.txt`.
 
 After refreshing the example, build the library and smoke APK from `example/android` with `./gradlew :react-native-maps:assembleDebug :react-native-maps:assembleDebugAndroidTest -PreactNativeArchitectures=arm64-v8a` (use `gradlew.bat` on Windows). From the repo root, install the smoke APK and supply the shared fixture and expected frames. Use the ABI that matches the device.
 
 ```powershell
 adb install -r example/node_modules/react-native-maps/android/build/outputs/apk/androidTest/debug/react-native-maps-debug-androidTest.apk
-$fixture = [Convert]::ToBase64String([IO.File]::ReadAllBytes('lab/test/fixtures/peel/straight-default.peel'))
-$frames = [Convert]::ToBase64String([IO.File]::ReadAllBytes('lab/build/cpp-tests/peel-frames.txt'))
-adb shell am instrument -w -e fixture $fixture -e frames $frames com.margelo.nitro.mapssession.test/com.margelo.nitro.mapssession.PeelDragSmoke
+$fixture = [Convert]::ToBase64String([IO.File]::ReadAllBytes('lab/test/fixtures/peel/s-release.peel'))
+$frames = [Convert]::ToBase64String([IO.File]::ReadAllBytes('lab/build/cpp-tests/peel-release-frames.txt'))
+adb shell "am instrument -w -e fixture '$fixture' -e frames '$frames' com.margelo.nitro.mapssession.test/com.margelo.nitro.mapssession.PeelDragSmoke"
 ```
 
 For a standalone Swift bridge check on Mac, from the repo root after the C++ tests:
@@ -45,10 +45,12 @@ For a standalone Swift bridge check on Mac, from the repo root after the C++ tes
 ```sh
 xcrun clang++ -std=c++20 -c core/PeelDrag.cpp -o lab/build/cpp-tests/PeelDrag.o
 xcrun swiftc -cxx-interoperability-mode=default -Xcc -std=c++20 -I ios/PeelDragNative ios/PeelDragBridge.swift lab/peel-viewer/PeelDragSmoke.swift lab/build/cpp-tests/PeelDrag.o -o lab/build/cpp-tests/PeelDragSmoke
-lab/build/cpp-tests/PeelDragSmoke lab/test/fixtures/peel/straight-default.peel lab/build/cpp-tests/peel-frames.txt
+lab/build/cpp-tests/PeelDragSmoke lab/test/fixtures/peel/s-release.peel lab/build/cpp-tests/peel-release-frames.txt
 ```
 
-Task 14 coverage includes passing C++ tests, a Chrome trace exported and replayed headlessly, an Android ARM64 debug build and bridge smoke on a Samsung SM-G998U, and the standalone Swift fixture on Windows. Apple-only and Google-enabled iOS pod builds and simulator or device checks were not run. The bridge is currently private and the map gestures do not call it.
+Task 14 coverage includes passing C++ tests, a Chrome trace exported and replayed headlessly, an Android ARM64 debug build and bridge smoke on a Samsung SM-G998U, and the standalone Swift fixture on Windows. Apple-only and Google-enabled iOS pod builds and simulator or device checks were not run. Use the Routes controls to select Simple or Progressive peel. Test layered foreground restoration and the multiple draggable routes toggle separately. Check a flat, north-up camera with gestures enabled, actual rotation and tilt, dashed and translucent foreground fallback, fractional cuts in both directions, and cancellation during a queued update. Profile startup, steady movement, and seam changes separately on device.
+
+Task 17 passed the root and example TypeScript checks, shared C++ tests, Android ARM64 debug build and installation, the Android fixture on a Samsung SM-G998U in both modes, and both standalone Swift bridge fixtures on Windows. MapKit and Google Maps iOS builds and visual checks are pending. The Mac runner returned an unknown-profile error. Native start, steady-move, and seam-changing frame costs are unmeasured.
 
 ## Android
 
@@ -97,11 +99,12 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] The `require()` pin renders at the same size as its scale implies in debug and release builds (all).
 
 **Routes**
+- [ ] The example starts with Progressive peel selected for route dragging. Use Simple in the Routes controls to verify the straight-cord preview.
 - [ ] The green connector draws 8-point dashes with 6-point gaps, and the toggle switches it between solid and dashed in place (all; G-i rescales on idle).
 - [ ] Long-pressing the orange route draws solid red connectors from the start and finish markers to the bundled pin, 8 points right of and 44 points above the finger. A standalone pin drag uses the default 32-point lift (all).
 - [ ] Drag the preview past the map edges and across the controls below it. The connectors, preview image, and default dot are clipped at the map viewport (all).
 - [ ] Move all shifts the origins of the next orange route drag. Clear demo pins disables the orange route drag and Restore enables it again. Moving or removing a connected marker during a drag cancels the preview (all).
-- [ ] A drag on the shared orange and purple line reports both route IDs on every phase, and a drop near markers lists them on `end` only (all).
+- [ ] Enable Test multiple draggable routes. A drag on the shared orange and purple line reports both route IDs on every phase, and a drop near markers lists them on `end` only (all).
 - [ ] Camera movement, a second finger, and detach cancel a drag, and a tap right after works normally (all).
 
 **Hits and events**

@@ -12,8 +12,10 @@
 
 #include "Coordinate.hpp"
 #include "DragPreview.hpp"
+#include "DragPreviewStyle.hpp"
 #include "JCoordinate.hpp"
 #include "JDragPreview.hpp"
+#include "JDragPreviewStyle.hpp"
 #include "JMapPoint.hpp"
 #include "JMarkerImage.hpp"
 #include "JRouteDrag.hpp"

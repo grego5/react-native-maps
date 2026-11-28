@@ -336,6 +336,14 @@ class HybridMapSurface @JvmOverloads constructor(
     host?.drag?.updateRoutes(appliedRoutes)
   }
 
+  private fun hideRoute(id: String) {
+    routeHandles[id]?.isVisible = false
+  }
+
+  private fun restoreRoute(id: String) {
+    routeHandles[id]?.isVisible = true
+  }
+
   /** Alternating dash and gap lengths, from display points to pixels. */
   private fun dashPattern(lengths: DoubleArray, density: Float): List<PatternItem> =
     lengths.mapIndexed { index, points ->
@@ -590,6 +598,9 @@ class HybridMapSurface @JvmOverloads constructor(
       unproject = { point ->
         map?.projection?.fromScreenLocation(Point(point.x.roundToInt(), point.y.roundToInt()))?.toCoordinate()
       },
+      flatNorthUp = { map?.cameraPosition?.let { it.tilt == 0f && it.bearing == 0f } == true },
+      hideRoute = this@HybridMapSurface::hideRoute,
+      restoreRoute = this@HybridMapSurface::restoreRoute,
       dispatchToMap = { event -> super.dispatchTouchEvent(event) },
       emitTap = { event -> onTap?.invoke(event) },
     ).apply { onDrag = this@HybridMapSurface.onDrag }
@@ -605,7 +616,7 @@ class HybridMapSurface @JvmOverloads constructor(
 
     override fun dispatchDraw(canvas: Canvas) {
       super.dispatchDraw(canvas)
-      if (!drag.isCapturing) return
+      if (!drag.hasOverlay) return
       val saved = canvas.save()
       canvas.clipRect(0, 0, width, height)
       try {
