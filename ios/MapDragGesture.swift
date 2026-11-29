@@ -12,7 +12,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   }
 
   private final class Drag {
-    let route: MapRoute?
+    let route: StoredRoute?
     let anchors: [Coordinate]
     var projectedAnchors: [CGPoint]
     /// Every draggable route under the press, nearest first, fixed for the whole drag.
@@ -28,7 +28,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     var hoveredMarkerIds = Set<String>()
 
     init(
-      route: MapRoute?,
+      route: StoredRoute?,
       anchors: [Coordinate],
       projectedAnchors: [CGPoint],
       routeIds: [String],
@@ -89,8 +89,8 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   /// Configured previews own these entries. An active drag retains its entry separately.
   private var previewImages: [MarkerImages.Key: PreviewImage] = [:]
   private var routePreviewImages: Set<MarkerImages.Key> = []
-  private var routes: [MapRoute] = []
-  private var routesById: [String: MapRoute] = [:]
+  /// The surface's routes, read when hit testing and starting a drag.
+  private let routeStore: RouteStore
   /// Markers in input order, for drop and query hits.
   private var markers: [MapMarker] = []
   private var markersById: [String: MapMarker] = [:]
@@ -135,8 +135,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   var onCamera: ((MapCameraPhase) -> Void)?
   var onViewportChanged: (() -> Void)?
 
-  init(presenter: any MapPresenter) {
+  init(presenter: any MapPresenter, routes: RouteStore) {
     self.presenter = presenter
+    routeStore = routes
     super.init()
     recognizer.minimumPressDuration = 0.4
     recognizer.allowableMovement = 10
@@ -195,26 +196,30 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     updateHover()
   }
 
-  /// `routes` is every route in input order after `delta`.
-  func commitRoutes(_ delta: RouteDelta, routes: [MapRoute]) {
-    self.routes = routes
-    routesById.removeAll(keepingCapacity: true)
-    for route in routes { routesById[route.id] = route }
+  /// Called after the route store applied `delta`.
+  func commitRoutes(_ delta: RouteDelta) {
     acceptedRouteIds = nil
-    let previousImages = routePreviewImages
-    var nextImages: Set<MarkerImages.Key> = []
-    for route in routes {
-      if let image = route.drag?.preview?.image { nextImages.insert(MarkerImages.Key(image)) }
-      if let hoverImage = route.drag?.preview?.hoverImage { nextImages.insert(MarkerImages.Key(hoverImage)) }
+    if Self.changesPreviewImages(delta) {
+      let previousImages = routePreviewImages
+      var nextImages: Set<MarkerImages.Key> = []
+      for route in routeStore.byId.values {
+        if let image = route.drag?.preview?.image { nextImages.insert(MarkerImages.Key(image)) }
+        if let hoverImage = route.drag?.preview?.hoverImage { nextImages.insert(MarkerImages.Key(hoverImage)) }
+      }
+      routePreviewImages = nextImages
+      for key in previousImages where !routePreviewImages.contains(key) { releaseUnusedPreviewImage(key) }
+      for key in routePreviewImages where !previousImages.contains(key) { preparePreviewImage(key) }
     }
-    routePreviewImages = nextImages
-    for key in previousImages where !routePreviewImages.contains(key) { releaseUnusedPreviewImage(key) }
-    for key in routePreviewImages where !previousImages.contains(key) { preparePreviewImage(key) }
 
-    guard let id = active?.route?.id else { return }
-    if delta.removed.contains(id) || delta.geometry.contains(where: { $0.new.id == id })
-        || delta.restyled.contains(where: { $0.new.id == id }) {
-      cancel()
+    if let id = active?.route?.id, delta.touches(id) { cancel() }
+  }
+
+  /// Removed and new-geometry routes may change the image set; a restyle only when it changes an image.
+  private static func changesPreviewImages(_ delta: RouteDelta) -> Bool {
+    func key(_ image: MarkerImage?) -> MarkerImages.Key? { image.map(MarkerImages.Key.init) }
+    return !delta.removed.isEmpty || !delta.geometry.isEmpty || delta.restyled.contains { old, new in
+      key(old.drag?.preview?.image) != key(new.drag?.preview?.image)
+        || key(old.drag?.preview?.hoverImage) != key(new.drag?.preview?.hoverImage)
     }
   }
 
@@ -286,7 +291,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
 
   private func emitTap(at point: CGPoint, coordinate: CLLocationCoordinate2D, markerId: String?) {
     guard active == nil, let onTap, let presenter else { return }
-    let ids = markerId == nil ? routeHits(routes: routes, near: point, project: presenter.project) : []
+    let ids = markerId == nil ? routeHits(routes: routeStore.routes, near: point, project: presenter.project) : []
     onTap(MapTap(
       coordinate: coordinate.mapCoordinate,
       point: MapPoint(x: point.x, y: point.y),
@@ -304,7 +309,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
       acceptedRouteIds = nil
       guard gesture.numberOfTouches == 1, !cameraMoving else { return }
       let routeIds = accepted ?? dragRouteIds(at: finger, presenter: presenter)
-      let route = routeIds.first.flatMap { routesById[$0] }
+      let route = routeIds.first.flatMap { routeStore.byId[$0] }
       guard route != nil || pinEnabled else { return }
       let anchors = route.flatMap(resolveAnchors) ?? []
       let preview = route != nil ? route?.drag?.preview : pinPreview
@@ -362,7 +367,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   }
 
   private func dragRouteIds(at point: CGPoint, presenter: any MapPresenter) -> [String] {
-    routeHits(routes: routes, near: point, forDrag: true, project: presenter.project) { route in
+    routeHits(routes: routeStore.routes, near: point, forDrag: true, project: presenter.project) { route in
       guard let config = route.drag else { return false }
       if config.preview?.style == .peel { return true }
       return config.anchorMarkerIds?.allSatisfy { self.markersById[$0] != nil } ?? (config.anchors != nil)
@@ -401,11 +406,11 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   }
 
   /// A route with marker anchors can drag once every connected marker is present.
-  private func resolveAnchors(_ route: MapRoute) -> [Coordinate]? {
+  private func resolveAnchors(_ route: StoredRoute) -> [Coordinate]? {
     guard let config = route.drag else { return nil }
     if config.preview?.style == .peel {
       guard let first = route.coordinates.first, let last = route.coordinates.last else { return nil }
-      return [first, last]
+      return [first.mapCoordinate, last.mapCoordinate]
     }
     guard let ids = config.anchorMarkerIds else { return config.anchors }
     var anchors: [Coordinate] = []
@@ -425,7 +430,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     guard let presenter else { throw MapSurfaceError.detached }
     return MapFeatureHits(
       markerIds: markersNear(point, radius: radius),
-      routeIds: routeHits(routes: routes, near: point, minRadius: CGFloat(radius), project: presenter.project)
+      routeIds: routeHits(routes: routeStore.routes, near: point, minRadius: CGFloat(radius), project: presenter.project)
     )
   }
 
@@ -550,10 +555,10 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     if let drag = active { draw(drag) }
   }
 
-  private func startCord(_ route: MapRoute, press: CGPoint, target: CGPoint, presenter: any MapPresenter) -> Cord? {
+  private func startCord(_ route: StoredRoute, press: CGPoint, target: CGPoint, presenter: any MapPresenter) -> Cord? {
     guard let preview = route.drag?.preview, preview.style == .peel,
           presenter.flatNorthUp, route.dashPattern == nil, route.spans?.isEmpty != false, route.lineColor.cgColor.alpha == 1 else { return nil }
-    let points = route.coordinates.map { presenter.project($0.location) }
+    let points = route.coordinates.map { presenter.project($0) }
     guard !points.isEmpty else { return nil }
     guard let bridge = PeelDragBridge(
       route: points.flatMap { [Float($0.x), Float($0.y)] },
@@ -736,12 +741,12 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
 }
 
 private func routeHits(
-  routes: [MapRoute],
+  routes: [StoredRoute],
   near tap: CGPoint,
   forDrag: Bool = false,
   minRadius: CGFloat = 0,
   project: (CLLocationCoordinate2D) -> CGPoint,
-  predicate: ((MapRoute) -> Bool)? = nil
+  predicate: ((StoredRoute) -> Bool)? = nil
 ) -> [String] {
   var first: (id: String, index: Int, distanceSq: CGFloat)?
   var hits: [(id: String, index: Int, distanceSq: CGFloat)]?
@@ -752,7 +757,7 @@ private func routeHits(
     let radius = max(route.hitSlop.map { CGFloat($0) } ?? (forDrag ? 20 : 0), minRadius)
     guard radius > 0, let firstCoord = route.coordinates.first else { continue }
     let radiusSq = radius * radius
-    var prev = project(firstCoord.location)
+    var prev = project(firstCoord)
     var nearestSq = CGFloat.infinity
     if route.coordinates.count < 2 {
       let dx = tap.x - prev.x
@@ -760,7 +765,7 @@ private func routeHits(
       nearestSq = dx * dx + dy * dy
     } else {
       for coord in route.coordinates.dropFirst() {
-        let cur = project(coord.location)
+        let cur = project(coord)
         let dx = cur.x - prev.x
         let dy = cur.y - prev.y
         let lengthSquared = dx * dx + dy * dy

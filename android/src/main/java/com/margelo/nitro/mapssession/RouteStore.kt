@@ -12,13 +12,21 @@ internal class RouteDelta(
   /** True when the route with [id] was removed, got new geometry, or was restyled. */
   fun touches(id: String): Boolean =
     id in removed || geometry.any { it.second.id == id } || restyled.any { it.second.id == id }
+
+  /** Removed and new-geometry routes may change the preview image set; a restyle only when it changes an image. */
+  val changesPreviewImages: Boolean
+    get() = removed.isNotEmpty() || geometry.isNotEmpty() || restyled.any { (old, new) ->
+      old.drag?.preview?.image != new.drag?.preview?.image ||
+        old.drag?.preview?.hoverImage != new.drag?.preview?.hoverImage
+    }
 }
 
 /** The surface's current routes; iteration order is input order. UI thread only. */
 internal class RouteStore {
   private var byId = LinkedHashMap<String, MapRoute>()
 
-  val routes: Collection<MapRoute> get() = byId.values
+  /** A live view in input order; read it again after [apply] or [clear], which may replace it. */
+  val routesById: Map<String, MapRoute> get() = byId
   val ids: Collection<String> get() = byId.keys
 
   fun apply(changes: RouteChanges): RouteDelta {

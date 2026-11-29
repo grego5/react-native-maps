@@ -32,8 +32,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   private var markerOrder: [String] = []
   private var lines = [String: MKPolyline]()
   private var hiddenDragLine: MKPolyline?
-  /// Routes in draw order, for snapshots.
-  private var orderedRouteSpecs: [MapRoute] = []
   /// `paint` is set for routes with spans, which draw with `RouteSpanRenderer`.
   private typealias LineStyle = (color: UIColor, width: CGFloat, dash: [NSNumber]?, paint: SpanPaint?)
   private var routeStyles = [ObjectIdentifier: LineStyle]()
@@ -183,23 +181,22 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
 
   func applyRouteChanges(_ delta: RouteDelta) {
     var currentOverlays = map.overlays(in: .aboveRoads)
+    var removedLines = Set<ObjectIdentifier>()
     for id in delta.removed {
       guard let removed = lines.removeValue(forKey: id) else { continue }
       let key = ObjectIdentifier(removed)
       routeStyles.removeValue(forKey: key)
       map.removeOverlay(removed)
-      currentOverlays.removeAll { ObjectIdentifier($0) == key }
+      removedLines.insert(key)
     }
+    if !removedLines.isEmpty { currentOverlays.removeAll { removedLines.contains(ObjectIdentifier($0 as AnyObject)) } }
 
-    var changed = [String: MapRoute]()
     for (_, route) in delta.geometry {
-      changed[route.id] = route
       // A new line is placed by the `ranked` step, which every added ID produces.
       replaceLine(route, overlays: &currentOverlays)
     }
 
     for (old, route) in delta.restyled {
-      changed[route.id] = route
       guard let line = lines[route.id] else { continue }
       if old.hasSpans != route.hasSpans {
         // The renderer class changes, so the overlay is replaced in place.
@@ -212,41 +209,40 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       routeStyles[ObjectIdentifier(line)] = style
       if let renderer = map.renderer(for: line) as? MKOverlayPathRenderer {
         applyStyle(style, to: renderer)
+        if let spanRenderer = renderer as? RouteSpanRenderer {
+          let repaint = old.strokeColor != route.strokeColor || !sameRouteSpans(old.spans, route.spans)
+          spanRenderer.setStyle(paint: repaint ? style.paint : nil, width: style.width)
+        }
         renderer.setNeedsDisplay()
       }
     }
 
-    guard let ranked = delta.ranked else {
-      if !changed.isEmpty {
-        for index in orderedRouteSpecs.indices {
-          if let route = changed[orderedRouteSpecs[index].id] { orderedRouteSpecs[index] = route }
-        }
-      }
-      return
-    }
+    guard let ranked = delta.ranked else { return }
     let rankedLines = ranked.compactMap { lines[$0.id] }
     let routeLines = Set(rankedLines.map(ObjectIdentifier.init))
     let placedOrder = currentOverlays.lazy.map { ObjectIdentifier($0 as AnyObject) }.filter(routeLines.contains)
     let placed = Set(placedOrder)
     let targetOrder = rankedLines.lazy.map(ObjectIdentifier.init).filter(placed.contains)
-    if !placedOrder.elementsEqual(targetOrder) {
+    let reorder = !placedOrder.elementsEqual(targetOrder)
+    if reorder {
       map.removeOverlays(rankedLines.filter { placed.contains(ObjectIdentifier($0)) })
       currentOverlays.removeAll { placed.contains(ObjectIdentifier($0 as AnyObject)) }
     }
+    // Only the first line looks ahead, before any insert, when the placed lines are still on the map
+    // unless they were removed to reorder.
     var previousLine: MKPolyline?
     for (index, line) in rankedLines.enumerated() {
-      let following = previousLine == nil
-        ? rankedLines[(index + 1)...].first { self.levelIndex($0, in: currentOverlays) != nil }
+      let following = previousLine == nil && !reorder
+        ? rankedLines[(index + 1)...].first { placed.contains(ObjectIdentifier($0)) }
         : nil
       insertIfNeeded(line, after: previousLine, before: following, overlays: &currentOverlays)
       previousLine = line
     }
-    orderedRouteSpecs = ranked
   }
 
   /// Stores a new line for `route` and puts it at the old line's `.aboveRoads` index, if any.
-  private func replaceLine(_ route: MapRoute, overlays currentOverlays: inout [MKOverlay]) {
-    let points = route.coordinates.map(\.location)
+  private func replaceLine(_ route: StoredRoute, overlays currentOverlays: inout [MKOverlay]) {
+    let points = route.coordinates
     let line = MKPolyline(coordinates: points, count: points.count)
     routeStyles[ObjectIdentifier(line)] = lineStyle(route, pointCount: points.count)
     guard let old = lines.updateValue(line, forKey: route.id) else { return }
@@ -331,7 +327,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     openCalloutMarkerId = nil
     calloutOpenedAt = 0
     lines.removeAll()
-    orderedRouteSpecs.removeAll()
     routeStyles.removeAll()
   }
 
@@ -504,8 +499,12 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
     guard let line = overlay as? MKPolyline else { return MKOverlayRenderer(overlay: overlay) }
     let style = routeStyles[ObjectIdentifier(line)]
-    let renderer: MKOverlayPathRenderer = style?.paint.map { RouteSpanRenderer(polyline: line, paint: $0) }
-      ?? MKPolylineRenderer(polyline: line)
+    let renderer: MKOverlayPathRenderer
+    if let style, let paint = style.paint {
+      renderer = RouteSpanRenderer(polyline: line, paint: paint, width: style.width)
+    } else {
+      renderer = MKPolylineRenderer(polyline: line)
+    }
     if let style { applyStyle(style, to: renderer) }
     if line === hiddenDragLine { renderer.alpha = 0 }
     renderer.lineJoin = .round
@@ -513,7 +512,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     return renderer
   }
 
-  private func lineStyle(_ spec: MapRoute, pointCount: Int) -> LineStyle {
+  private func lineStyle(_ spec: StoredRoute, pointCount: Int) -> LineStyle {
     let paint = spec.spanPaint(pointCount: pointCount)
     let dash = paint == nil ? spec.lineDash?.map { NSNumber(value: Double($0)) } : nil
     return (spec.lineColor, spec.lineWidth, dash, paint)
@@ -523,10 +522,9 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     renderer.strokeColor = style.color
     renderer.lineWidth = style.width
     renderer.lineDashPattern = style.dash
-    if let paint = style.paint, let renderer = renderer as? RouteSpanRenderer { renderer.setPaint(paint) }
   }
 
-  func snapshot(_ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
+  func snapshot(routes: [StoredRoute], _ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
     guard rendered, map.window?.windowScene?.activationState == .foregroundActive else { throw MapSurfaceError.notReady }
     let options = MKMapSnapshotter.Options()
     options.camera = map.camera
@@ -539,7 +537,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       guard let marker = markers[id], let icon = marker.icon ?? defaultIcon else { return nil }
       return (marker.coordinate, icon, marker.anchor)
     }
-    let routes = orderedRouteSpecs
     snapshotter.start(with: .main) { [weak self] result, error in
       guard let self, self.snapshotters.removeValue(forKey: id) != nil else { return }
       if let result {
@@ -551,10 +548,10 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
 
           context.setLineJoin(.round)
           for route in routes {
-            let routePoints = route.coordinates.map { result.point(for: $0.location) }
+            let routePoints = route.coordinates.map(result.point(for:))
             context.setLineWidth(route.lineWidth)
             if let paint = route.spanPaint(pointCount: routePoints.count) {
-              Self.drawSpans(paint, points: routePoints, width: route.lineWidth, in: context)
+              SpanStroke(paint, points: routePoints).draw(width: route.lineWidth, clip: nil, in: context)
               continue
             }
             context.setLineCap(.round)
@@ -573,25 +570,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       } else {
         complete(.failure(error ?? MapSurfaceError.snapshotFailed))
       }
-    }
-  }
-
-  /// Snapshot drawing of a span route: butt-capped runs and round route ends.
-  private static func drawSpans(_ paint: SpanPaint, points: [CGPoint], width: CGFloat, in context: CGContext) {
-    guard points.count >= 2, let first = paint.runs.first, let last = paint.runs.last else { return }
-    context.setLineCap(.butt)
-    context.setLineDash(phase: 0, lengths: [])
-    for run in paint.runs {
-      let runPoints = RouteSpans.points(points, in: run)
-      guard runPoints.count >= 2 else { continue }
-      context.setStrokeColor(paint.color(for: run))
-      context.addLines(between: runPoints)
-      context.strokePath()
-    }
-    let radius = width / 2
-    for (point, run) in [(points[0], first), (points[points.count - 1], last)] {
-      context.setFillColor(paint.color(for: run))
-      context.fillEllipse(in: CGRect(x: point.x - radius, y: point.y - radius, width: width, height: width))
     }
   }
 

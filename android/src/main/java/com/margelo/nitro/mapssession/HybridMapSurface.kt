@@ -279,7 +279,7 @@ class HybridMapSurface @JvmOverloads constructor(
     routeHandles.clear()
     routesNeedFull = true
     host?.drag?.commitFeatures(markers = emptyList())
-    host?.drag?.commitRoutes(RouteDelta(removed = routeStore.ids.toList()), emptyList())
+    host?.drag?.commitRoutes(RouteDelta(removed = routeStore.ids.toList()), emptyMap())
   }
 
   private fun applyFeatures(radiusChanged: Boolean = false) {
@@ -292,7 +292,7 @@ class HybridMapSurface @JvmOverloads constructor(
       routesNeedFull = false
       val delta = routeStore.full()
       applyRouteDelta(liveMap, context, delta)
-      host?.drag?.commitRoutes(delta, routeStore.routes)
+      host?.drag?.commitRoutes(delta, routeStore.routesById)
     }
     if (hadMarkersChange) {
       cancelScheduledIconRefresh()
@@ -314,7 +314,7 @@ class HybridMapSurface @JvmOverloads constructor(
     val liveMap = map
     if (attached && liveMap != null && !routesNeedFull) {
       applyRouteDelta(liveMap, checkNotNull(reactContext), delta)
-      host?.drag?.commitRoutes(delta, routeStore.routes)
+      host?.drag?.commitRoutes(delta, routeStore.routesById)
     }
     if (!routesReceived) {
       routesReceived = true
@@ -402,18 +402,18 @@ class HybridMapSurface @JvmOverloads constructor(
     val density = context.resources.displayMetrics.density
     for ((old, route) in delta.geometry) {
       val points = route.coordinates.map { it.toLatLng() }
-      val width = routeWidth(route, density)
+      val paint = linePaint(route, density)
       val existing = routeHandles[route.id]
       if (existing == null) {
         // Placed by the `ranked` step, which every added ID produces.
-        val line = liveMap.addPolyline(PolylineOptions().addAll(points).width(width).zIndex(0f))
-        routeHandles[route.id] = line
-        applyLinePaint(line, route, hadSpans = false, density)
+        val options = PolylineOptions().addAll(points).width(routeWidth(route, density)).zIndex(0f)
+        if (paint.spans.isEmpty()) options.color(paint.color).pattern(paint.pattern) else options.addAllSpans(paint.spans)
+        routeHandles[route.id] = liveMap.addPolyline(options)
       } else {
         // Spans are tied to the point list, so they are set again on the new points.
         existing.points = points
-        existing.width = width
-        applyLinePaint(existing, route, hadSpans = old?.hasSpans == true, density)
+        if (old?.strokeWidth != route.strokeWidth) existing.width = routeWidth(route, density)
+        applyLinePaint(existing, old, paint)
       }
     }
     for ((old, route) in delta.restyled) {
@@ -422,7 +422,7 @@ class HybridMapSurface @JvmOverloads constructor(
       if (old.strokeColor != route.strokeColor || !old.dashPattern.contentEquals(route.dashPattern) ||
         !old.spans.contentEquals(route.spans)
       ) {
-        applyLinePaint(line, route, old.hasSpans, density)
+        applyLinePaint(line, old, linePaint(route, density))
       }
     }
     delta.ranked?.forEachIndexed { index, route ->
@@ -431,25 +431,35 @@ class HybridMapSurface @JvmOverloads constructor(
     }
   }
 
+  /** Either color spans, or the route color with optional dashes. */
+  private class LinePaint(val color: Int, val spans: List<StyleSpan>, val pattern: List<PatternItem>?)
+
   /**
-   * Color spans or dashes, then the route color. A route with spans ignores `dashPattern`, which only a
-   * caller bypassing the wrapper can set together with spans.
+   * A route with spans ignores `dashPattern`, which only a caller bypassing the wrapper can set together
+   * with spans.
    */
-  private fun applyLinePaint(line: Polyline, route: MapRoute, hadSpans: Boolean, density: Float) {
+  private fun linePaint(route: MapRoute, density: Float): LinePaint {
     val color = routeColor(route)
     val spans = route.spans
-    if (!spans.isNullOrEmpty()) {
-      line.pattern = null
-      val runs = colorRuns(DoubleArray(spans.size) { spans[it].from }, route.coordinates.size)
-      line.spans = runs.map { run ->
-        val runColor = if (run.color < 0) color else parseHexColor(spans[run.color].strokeColor) ?: color
-        StyleSpan(runColor, run.end - run.start)
-      }
-    } else {
-      if (hadSpans) line.spans = emptyList()
-      line.pattern = route.dashPattern?.let { dashPattern(it, density) }
+    if (spans.isNullOrEmpty()) return LinePaint(color, emptyList(), route.dashPattern?.let { dashPattern(it, density) })
+    val runs = colorRuns(spans.size, route.coordinates.size) { spans[it].from }
+    val styleSpans = runs.map { run ->
+      val runColor = if (run.color < 0) color else parseHexColor(spans[run.color].strokeColor) ?: color
+      StyleSpan(runColor, run.end - run.start)
     }
-    line.color = color
+    return LinePaint(color, styleSpans, null)
+  }
+
+  /** `old` is the route the line was last painted for; it says which of spans and pattern to clear. */
+  private fun applyLinePaint(line: Polyline, old: MapRoute?, paint: LinePaint) {
+    if (paint.spans.isEmpty()) {
+      if (old?.hasSpans == true) line.spans = emptyList()
+      line.pattern = paint.pattern
+      line.color = paint.color
+    } else {
+      if (old?.dashPattern != null) line.pattern = null
+      line.spans = paint.spans
+    }
   }
 
   private val MapRoute.hasSpans: Boolean get() = !spans.isNullOrEmpty()

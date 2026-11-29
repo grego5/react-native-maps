@@ -39,7 +39,8 @@ protocol MapPresenter: AnyObject {
   func moveCamera(_ center: CLLocationCoordinate2D, zoom: Double, duration: Double)
   func project(_ coordinate: CLLocationCoordinate2D) -> CGPoint
   func unproject(_ point: CGPoint) -> CLLocationCoordinate2D
-  func snapshot(_ complete: @escaping (Result<UIImage, Error>) -> Void) throws
+  /// `routes` are the current routes in draw order, for providers that draw them into the image.
+  func snapshot(routes: [StoredRoute], _ complete: @escaping (Result<UIImage, Error>) -> Void) throws
   func close()
 }
 
@@ -83,7 +84,7 @@ extension CLLocationCoordinate2D {
   var mapCoordinate: Coordinate { Coordinate(latitude: latitude, longitude: longitude) }
 }
 
-func orderedRoutes(_ specs: [MapRoute]) -> [MapRoute] {
+func orderedRoutes(_ specs: [StoredRoute]) -> [StoredRoute] {
   var prev = -Double.infinity
   var sorted = true
   for spec in specs {
@@ -154,7 +155,7 @@ func parseHexColor(_ hex: String) -> UIColor {
   )
 }
 
-extension MapRoute {
+extension StoredRoute {
   var lineColor: UIColor {
     parseHexColor(strokeColor ?? "#007AFF")
   }
@@ -170,7 +171,7 @@ extension MapRoute {
   func spanPaint(pointCount: Int) -> SpanPaint? {
     guard let spans, !spans.isEmpty else { return nil }
     return SpanPaint(
-      runs: RouteSpans.runs(from: spans.map(\.from), pointCount: pointCount),
+      runs: RouteSpans.runs(from: spans.lazy.map(\.from), pointCount: pointCount),
       colors: spans.map { parseHexColor($0.strokeColor).cgColor },
       base: lineColor.cgColor
     )

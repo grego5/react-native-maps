@@ -322,25 +322,28 @@ internal class SurfaceDrag(
     updateHover(drag)
   }
 
-  /** [routes] is every route in input order after [delta]. */
-  fun commitRoutes(delta: RouteDelta, routes: Collection<MapRoute>) {
-    val byId = LinkedHashMap<String, MapRoute>(routes.size)
-    for (route in routes) byId[route.id] = route
-    this.routes = byId
-    val previousImages = routePreviewImages
-    val nextImages = HashSet<MarkerImage>()
-    for (route in routes) {
-      route.drag?.preview?.image?.let(nextImages::add)
-      route.drag?.preview?.hoverImage?.let(nextImages::add)
+  /**
+   * [routes] is every route by ID in input order after [delta]. It may be the route store's live map, so it is
+   * read, never copied; the surface commits again after each store change.
+   */
+  fun commitRoutes(delta: RouteDelta, routes: Map<String, MapRoute>) {
+    this.routes = routes
+    if (delta.changesPreviewImages) {
+      val previousImages = routePreviewImages
+      val nextImages = HashSet<MarkerImage>()
+      for (route in routes.values) {
+        route.drag?.preview?.image?.let(nextImages::add)
+        route.drag?.preview?.hoverImage?.let(nextImages::add)
+      }
+      routePreviewImages = nextImages
+      var removed = false
+      for (image in previousImages) {
+        if (releaseUnusedPreviewImage(image)) removed = true
+      }
+      val added = routePreviewImages.filterNot(previewImages::containsKey)
+      if (removed || added.isNotEmpty()) retryFailedPreviewImages()
+      added.forEach(::preparePreviewImage)
     }
-    routePreviewImages = nextImages
-    var removed = false
-    for (image in previousImages) {
-      if (releaseUnusedPreviewImage(image)) removed = true
-    }
-    val added = routePreviewImages.filterNot(previewImages::containsKey)
-    if (removed || added.isNotEmpty()) retryFailedPreviewImages()
-    added.forEach(::preparePreviewImage)
     restingCover?.let { if (delta.touches(it.route.id)) clearRestingCover() }
     active?.route?.let { if (delta.touches(it.id)) cancel() }
   }

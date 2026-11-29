@@ -124,18 +124,19 @@ export function MapSurface({
     [mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors],
   );
   const nativeMarkers = useMemo(() => (markers ? prepareMarkers(markers) : EMPTY_MARKERS), [markers]);
-  const lastInput = useRef<ReadonlyMap<string, MapRoute> | undefined>(undefined);
-  const nativeRoutes = useMemo(() => (routes ? prepareRoutes(routes, lastInput.current) : EMPTY_ROUTES), [routes]);
-  const latestRoutes = useRef(nativeRoutes);
   const sent = useRef<{ target: NativeMapSurfaceMethods | undefined; routes: SentRoutes }>({ target: undefined, routes: emptySent() });
+  const nativeRoutes = useMemo(
+    () => (routes ? prepareRoutes(routes, sent.current.routes.byId) : EMPTY_ROUTES),
+    [routes],
+  );
+  const latestRoutes = useRef(nativeRoutes);
   useLayoutEffect(() => {
-    lastInput.current = routes && new Map(routes.map((route) => [route.id, route]));
     latestRoutes.current = nativeRoutes;
     const { target, routes: sentRoutes } = sent.current;
     if (!target) return;
     const changes = diffRoutes(sentRoutes, nativeRoutes);
     if (changes) target.applyRouteChanges(changes);
-  }, [routes, nativeRoutes]);
+  }, [nativeRoutes]);
   const nativePinDragPreview = useMemo(
     () => pinDragPreview && preparePreview(pinDragPreview),
     [pinDragPreview],
@@ -283,10 +284,11 @@ function prepareMarkers(markers: MapMarker[]): NativeMapMarker[] {
 }
 
 /**
- * Resolves `require()` route preview assets and validates routes in a single pass. `previous` holds the
- * last sent public routes by ID; a reused `coordinates` array is not validated again.
+ * Resolves `require()` route preview assets and validates routes in a single pass. `sent` holds the
+ * routes last sent to native code by ID. A route object sent as is was validated already, and a reused
+ * `coordinates` array is not validated again.
  */
-function prepareRoutes(routes: MapRoute[], previous: ReadonlyMap<string, MapRoute> | undefined): NativeMapRoute[] {
+function prepareRoutes(routes: MapRoute[], sent: ReadonlyMap<string, NativeMapRoute>): NativeMapRoute[] {
   const ids = new Set<string>();
   let resolved: NativeMapRoute[] | undefined;
   for (let i = 0; i < routes.length; i++) {
@@ -295,9 +297,14 @@ function prepareRoutes(routes: MapRoute[], previous: ReadonlyMap<string, MapRout
       throw new Error('Map feature IDs must be nonempty and unique within each collection');
     }
     ids.add(route.id);
+    const prev = sent.get(route.id);
+    if (prev && prev === (route as unknown)) {
+      if (resolved) resolved.push(prev);
+      continue;
+    }
     const coordinates = route.coordinates;
     if (coordinates.length < 2) throw new Error('A route needs at least two coordinates');
-    if (previous?.get(route.id)?.coordinates !== coordinates) {
+    if (prev?.coordinates !== coordinates) {
       for (let j = 0; j < coordinates.length; j++) validateCoordinate(coordinates[j]);
     }
 

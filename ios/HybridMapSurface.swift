@@ -100,7 +100,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
       currentProvider = provider
       presenter = makePresenter()
       if let presenter {
-        let drag = MapDragGesture(presenter: presenter)
+        let drag = MapDragGesture(presenter: presenter, routes: routeStore)
         self.drag = drag
         drag.onDrag = onDrag
         drag.onCamera = { [weak self, weak presenter] phase in
@@ -172,7 +172,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
         routesNeedFull = false
         let delta = routeStore.full()
         presenter.applyRouteChanges(delta)
-        drag?.commitRoutes(delta, routes: routeStore.routes)
+        drag?.commitRoutes(delta)
       }
       if hadMarkersChange {
         drag?.commitFeatures(markers: markers)
@@ -191,7 +191,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     let delta = routeStore.apply(changes)
     if let presenter, !routesNeedFull {
       presenter.applyRouteChanges(delta)
-      drag?.commitRoutes(delta, routes: routeStore.routes)
+      drag?.commitRoutes(delta)
     }
     if !routesReceived {
       routesReceived = true
@@ -458,7 +458,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
       do {
         let presenter = try self.requirePresenter()
         self.pendingSnapshots[id] = promise
-        try presenter.snapshot { [weak self] result in
+        try presenter.snapshot(routes: orderedRoutes(self.routeStore.routes)) { [weak self] result in
           guard let self, self.pendingSnapshots[id] != nil else { return }
           switch result {
           case .failure(let error):

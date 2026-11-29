@@ -22,8 +22,6 @@ class RouteStoreTest {
   private fun style(zIndex: Double? = null, color: String? = "#FF0000") =
     RouteStyle(null, color, null, zIndex, null, null, null)
 
-  private fun RouteStore.ids() = routes.map { it.id }
-
   @Test
   fun removeThenSetAppends() {
     val store = RouteStore()
@@ -31,7 +29,7 @@ class RouteStoreTest {
     val delta = store.apply(changes(set = listOf(route("a")), remove = listOf("a")))
     assertEquals(listOf("a"), delta.removed)
     assertNull(delta.geometry.single().first)
-    assertEquals(listOf("b", "a"), store.ids())
+    assertEquals(listOf("b", "a"), store.ids.toList())
     assertEquals(listOf("b", "a"), delta.ranked?.map { it.id })
   }
 
@@ -63,7 +61,7 @@ class RouteStoreTest {
     val store = RouteStore()
     store.apply(changes(set = listOf(route("a"), route("b"), route("c"))))
     val delta = store.apply(changes(order = listOf("c", "missing", "a")))
-    assertEquals(listOf("c", "a", "b"), store.ids())
+    assertEquals(listOf("c", "a", "b"), store.ids.toList())
     assertEquals(listOf("c", "a", "b"), delta.ranked?.map { it.id })
   }
 
@@ -87,6 +85,6 @@ class RouteStoreTest {
     assertEquals(listOf("b", "a"), full.ranked?.map { it.id })
     assertEquals(emptyList<String>(), full.removed)
     store.clear()
-    assertEquals(emptyList<String>(), store.ids())
+    assertEquals(emptyList<String>(), store.ids.toList())
   }
 }

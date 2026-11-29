@@ -1,13 +1,12 @@
 import type { DragPreview, MapPoint, MapRoute, MarkerImage, RouteChanges, RouteDrag, RouteSpan, RouteStyle } from './MapSurface.nitro';
 
-/** Native-prepared routes last sent to one native surface. */
+/** Native-prepared routes last sent to one native surface; key order is input order. */
 export interface SentRoutes {
   byId: Map<string, MapRoute>;
-  order: string[];
 }
 
 export function emptySent(): SentRoutes {
-  return { byId: new Map(), order: [] };
+  return { byId: new Map() };
 }
 
 /** Compares `next` with `sent`, replaces `sent` with `next`, and returns the changes, or `undefined` when nothing changed. */
@@ -16,11 +15,13 @@ export function diffRoutes(sent: SentRoutes, next: readonly MapRoute[]): RouteCh
   const restyle: RouteChanges['restyle'] = [];
   const remove: string[] = [];
   const byId = new Map<string, MapRoute>();
-  const ids: string[] = [];
+  const sentIds = sent.byId.keys();
+  let orderChanged = sent.byId.size !== next.length;
   for (const route of next) {
     byId.set(route.id, route);
-    ids.push(route.id);
+    if (!orderChanged && sentIds.next().value !== route.id) orderChanged = true;
     const prev = sent.byId.get(route.id);
+    if (prev === route) continue;
     if (!prev || prev.coordinates !== route.coordinates) {
       set.push(route);
     } else if (!sameRouteStyle(prev, route)) {
@@ -30,24 +31,17 @@ export function diffRoutes(sent: SentRoutes, next: readonly MapRoute[]): RouteCh
   for (const id of sent.byId.keys()) {
     if (!byId.has(id)) remove.push(id);
   }
-  const orderChanged = !sameStrings(sent.order, ids);
   sent.byId = byId;
-  sent.order = ids;
   if (set.length === 0 && restyle.length === 0 && remove.length === 0 && !orderChanged) return undefined;
-  return orderChanged ? { set, restyle, remove, order: ids } : { set, restyle, remove };
+  return orderChanged ? { set, restyle, remove, order: [...byId.keys()] } : { set, restyle, remove };
 }
 
 /** Resets `sent` to `next` and returns every route as new. */
 export function fullChanges(sent: SentRoutes, next: readonly MapRoute[]): RouteChanges {
   const byId = new Map<string, MapRoute>();
-  const ids: string[] = [];
-  for (const route of next) {
-    byId.set(route.id, route);
-    ids.push(route.id);
-  }
+  for (const route of next) byId.set(route.id, route);
   sent.byId = byId;
-  sent.order = ids;
-  return { set: [...next], restyle: [], remove: [], order: ids };
+  return { set: [...next], restyle: [], remove: [], order: [...byId.keys()] };
 }
 
 function routeStyle(route: MapRoute): RouteStyle {

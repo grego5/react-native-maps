@@ -28,8 +28,8 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   private var openCalloutMarkerId: String?
   private let defaultPinImage = GMSMarker.markerImage(with: nil)
   private var lines = [String: GMSPolyline]()
-  private var routeSpecsById = [String: MapRoute]()
-  private var dashedRoutes = Set<String>()
+  /// Dashed routes by ID, re-dashed when the camera settles.
+  private var dashedRoutes = [String: Dashes]()
   private var rendered = false
   private var configured: MapOptions?
   private var gesturesSuspended = false
@@ -107,18 +107,16 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   func applyRouteChanges(_ delta: RouteDelta) {
     for id in delta.removed {
       lines.removeValue(forKey: id)?.map = nil
-      routeSpecsById.removeValue(forKey: id)
-      dashedRoutes.remove(id)
+      dashedRoutes.removeValue(forKey: id)
     }
     for (_, route) in delta.geometry {
       let existing = lines[route.id]
       let line = existing ?? GMSPolyline()
       let path = GMSMutablePath()
-      for coordinate in route.coordinates { path.add(coordinate.location) }
+      for coordinate in route.coordinates { path.add(coordinate) }
       line.path = path
       line.strokeColor = route.lineColor
       line.strokeWidth = route.lineWidth
-      routeSpecsById[route.id] = route
       applyStyleSpans(route, to: line)
       if existing == nil {
         line.map = map
@@ -126,7 +124,6 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
       }
     }
     for (old, route) in delta.restyled {
-      routeSpecsById[route.id] = route
       guard let line = lines[route.id] else { continue }
       if old.strokeColor != route.strokeColor { line.strokeColor = route.lineColor }
       if old.strokeWidth != route.strokeWidth { line.strokeWidth = route.lineWidth }
@@ -145,20 +142,21 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
 
   /// Color spans, dashes, or neither. `strokeColor` is ignored while `spans` is set, so the base color is
   /// an explicit run. Spans win if a route bypassed the wrapper and set both.
-  private func applyStyleSpans(_ route: MapRoute, to line: GMSPolyline) {
+  private func applyStyleSpans(_ route: StoredRoute, to line: GMSPolyline) {
     if let spans = route.spans, !spans.isEmpty, let path = line.path {
-      dashedRoutes.remove(route.id)
+      dashedRoutes.removeValue(forKey: route.id)
       let base = route.lineColor
-      let runs = RouteSpans.runs(from: spans.map(\.from), pointCount: Int(path.count()))
+      let runs = RouteSpans.runs(from: spans.lazy.map(\.from), pointCount: Int(path.count()))
       line.spans = runs.map { run in
         let color = run.color < 0 ? base : parseHexColor(spans[run.color].strokeColor)
         return GMSStyleSpan(style: .solidColor(color), segments: run.end - run.start)
       }
-    } else if route.dashPattern != nil {
-      dashedRoutes.insert(route.id)
-      applyDashes(route, to: line)
+    } else if let pattern = route.dashPattern {
+      let dashes = Dashes(pattern: pattern, styles: [.solidColor(route.lineColor), .solidColor(.clear)])
+      dashedRoutes[route.id] = dashes
+      applyDashes(dashes, to: line, metersPerPoint: metersPerPoint(map.camera))
     } else {
-      dashedRoutes.remove(route.id)
+      dashedRoutes.removeValue(forKey: route.id)
       line.spans = nil
     }
   }
@@ -220,15 +218,22 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     }
   }
 
+  /// A dashed route's pattern in display points and its dash and gap styles.
+  private struct Dashes {
+    let pattern: [Double]
+    let styles: [GMSStrokeStyle]
+  }
+
+  private func metersPerPoint(_ camera: GMSCameraPosition) -> Double {
+    40_075_016.686 * cos(camera.target.latitude * .pi / 180) / (256 * pow(2, Double(camera.zoom)))
+  }
+
   /// GMSPolyline dashes are geographic lengths, so they are converted at the camera's current
   /// scale and recomputed when the camera settles.
-  private func applyDashes(_ spec: MapRoute, to line: GMSPolyline) {
-    guard let pattern = spec.dashPattern, let path = line.path else { return }
-    let camera = map.camera
-    let metersPerPoint = 40_075_016.686 * cos(camera.target.latitude * .pi / 180) / (256 * pow(2, Double(camera.zoom)))
-    let styles = [GMSStrokeStyle.solidColor(spec.lineColor), GMSStrokeStyle.solidColor(.clear)]
-    let lengths = pattern.map { NSNumber(value: $0 * metersPerPoint) }
-    line.spans = GMSStyleSpans(path, styles, lengths, .rhumb)
+  private func applyDashes(_ dashes: Dashes, to line: GMSPolyline, metersPerPoint: Double) {
+    guard let path = line.path else { return }
+    let lengths = dashes.pattern.map { NSNumber(value: $0 * metersPerPoint) }
+    line.spans = GMSStyleSpans(path, dashes.styles, lengths, .rhumb)
   }
 
   private func updateMarkerIcon(_ id: String, source: MarkerImage?) {
@@ -278,7 +283,6 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     hoverFallbackAnchor = nil
     openCalloutMarkerId = nil
     lines.removeAll()
-    routeSpecsById.removeAll()
     dashedRoutes.removeAll()
     map.selectedMarker = nil
   }
@@ -312,10 +316,9 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   }
 
   func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
-    if !dashedRoutes.isEmpty {
-      for id in dashedRoutes {
-        if let spec = routeSpecsById[id], let line = lines[id] { applyDashes(spec, to: line) }
-      }
+    let scale = metersPerPoint(position)
+    for (id, dashes) in dashedRoutes {
+      if let line = lines[id] { applyDashes(dashes, to: line, metersPerPoint: scale) }
     }
     onCamera?(.idle)
   }
@@ -423,7 +426,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     }
   }
 
-  func snapshot(_ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
+  func snapshot(routes: [StoredRoute], _ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
     guard rendered, map.window?.windowScene?.activationState == .foregroundActive,
           !map.bounds.isEmpty else { throw MapSurfaceError.notReady }
     var drawn = false

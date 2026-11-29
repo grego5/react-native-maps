@@ -11,24 +11,22 @@ enum RouteSpans {
 
   /// Runs covering `0...pointCount - 1`. Starts are clamped to the route; a start not above the previous
   /// kept start is dropped. Zero-length runs are omitted, and no starts give one base run.
-  static func runs(from starts: [Double], pointCount: Int) -> [ColorRun] {
+  static func runs(from starts: some Sequence<Double>, pointCount: Int) -> [ColorRun] {
     guard pointCount >= 2 else { return [] }
     let end = Double(pointCount - 1)
-    var kept: [(start: Double, color: Int)] = []
-    kept.reserveCapacity(starts.count)
+    var runs: [ColorRun] = []
+    runs.reserveCapacity(starts.underestimatedCount + 1)
+    // The open run; `kept` is the last kept start, below every clamped start until one is kept.
+    var open = (start: 0.0, color: -1)
+    var kept = -1.0
     for (index, raw) in starts.enumerated() where !raw.isNaN {
       let start = min(max(raw, 0), end)
-      if let last = kept.last, start <= last.start { continue }
-      kept.append((start, index))
+      guard start > kept else { continue }
+      if start > open.start { runs.append(ColorRun(start: open.start, end: start, color: open.color)) }
+      open = (start, index)
+      kept = start
     }
-    var runs: [ColorRun] = []
-    runs.reserveCapacity(kept.count + 1)
-    let firstStart = kept.first?.start ?? end
-    if firstStart > 0 { runs.append(ColorRun(start: 0, end: firstStart, color: -1)) }
-    for (position, span) in kept.enumerated() {
-      let stop = position + 1 < kept.count ? kept[position + 1].start : end
-      if stop > span.start { runs.append(ColorRun(start: span.start, end: stop, color: span.color)) }
-    }
+    if end > open.start { runs.append(ColorRun(start: open.start, end: end, color: open.color)) }
     return runs
   }
 
