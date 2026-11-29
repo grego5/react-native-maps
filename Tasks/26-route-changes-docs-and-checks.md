@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented; runtime checklist items not run on any provider.
 
 ## Objective
 

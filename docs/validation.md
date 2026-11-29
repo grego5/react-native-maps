@@ -8,6 +8,7 @@ From the package root:
 npm ci
 npm run nitrogen
 npm run typecheck
+node lab/test/routeChanges.test.ts
 ```
 
 Install or refresh the local package from `example/` after regenerating bindings or changing library source:
@@ -26,6 +27,12 @@ pwsh -File lab/run-cpp-tests.ps1
 ```
 
 The runner compiles and runs the sources in [`lab/test/`](../lab/test/). It writes executables to `lab/build/cpp-tests/`.
+
+The route span math runs with the local Swift toolchain:
+
+```powershell
+swiftc ios/RouteSpans.swift lab/test/RouteSpansTest.swift -o lab/build/swift-tests/RouteSpansTest.exe; lab/build/swift-tests/RouteSpansTest.exe
+```
 
 ## Progressive peel
 
@@ -107,11 +114,17 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Enable Test multiple draggable routes. A drag on the shared orange and purple line reports both route IDs on every phase (all).
 - [ ] Show stack (and Add stack pin), then drag a route or standalone pin across the overlapping stack markers. Markers stay at their exact coordinates. Every eligible (`dropTarget: true`) marker whose hit area contains the lifted point is reported in `onDrag` `markerIds` (with `targetId` as the top-ranked hit) and swaps its native icon directly to `hoverImage` (or the active preview fallback), then restores its base icon on exit, release (`end`), or cancellation (`cancel`); non-eligible markers (`start`, `finish`) do not match or swap icons (all).
 - [ ] Camera movement, a second finger, and detach cancel a drag, and a tap right after works normally (all).
+- [ ] Switching Simple and Progressive peel restyles the orange route in place: it keeps its draw order and position (all).
+- [ ] Progress moves the blue boundary along the purple route through 0, 0.5 (inside the first segment), and 1.5, then off, without flicker or a path reset (all).
+- [ ] A route with both `spans` and `dashPattern` throws in JS (all).
+- [ ] With Test multiple draggable routes and Progress on, a drag on the purple route uses the simple preview. Changing that route's spans during its drag, for example from a timer, cancels it (all).
 
 **Hits and events**
 - [ ] Query at start returns the start marker first and the routes through it; Query last tap reports the features at the last tap (all).
 - [ ] Tapping a restaurant or other POI fills `onPoiTap` and leaves `onTap` unchanged; Google reports a place ID (all; MapKit place IDs need iOS 18).
 - [ ] Detach map and Attach map restore readiness, features, and events (all).
+
+Coverage for route changes and color spans: the wrapper diff test, the route span math on Windows, and both typechecks pass. No native build, device, or simulator check has run for this work on any provider. Whether Android cuts a fractional span start inside a segment is unverified.
 
 Coverage for the route planner parity work (tasks 02 to 12): Android device checks ran for split feature props (task 02), options (task 03), and camera state and events (task 04) on a Samsung SM-G998U. Every later checklist item is not run on any provider: no Android device was available and no Mac was available for iOS. The camera math has JVM unit tests, and the same cases passed for the Swift math compiled on Windows.
 

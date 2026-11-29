@@ -4,7 +4,7 @@
 
 Keep markers and routes in application state and pass them to the mounted map. The surface accepts ordered arrays and updates native features by ID. Use nonempty IDs that are unique within each array. Pass new arrays when data changes. Omitted arrays are empty.
 
-`markers` and `routes` are separate native props. Each one crosses into native code, and is reconciled, only when its array identity changes. Memoize both arrays so a marker change does no route work, and keep event handlers stable with `useCallback`: the wrapper reuses its native callback while the handler is the same function.
+`markers` is a native prop. It crosses into native code, and is reconciled, only when its array identity changes, so memoize it. Routes are diffed by ID in the wrapper, and only changed routes cross into native code. A geometry change needs a new `coordinates` array; reusing the array means the geometry is unchanged, even if it was mutated. Style fields are compared by value, so rebuilding route objects with the same values does no native work, and changing a style never resends coordinates. Keep event handlers stable with `useCallback`: the wrapper reuses its native callback while the handler is the same function.
 
 ```tsx
 import { MapSurface, type MapMarker } from '@grego5/react-native-maps';
@@ -27,6 +27,12 @@ Pass decoded coordinates in each route's `coordinates` array, with at least two 
 Routes accept `strokeColor` as any React Native `ColorValue` (hex `#RGB`/`#RRGGBB`/`#RRGGBBAA`, `rgb(...)`/`rgba(...)`, named colors, etc.), `strokeWidth` in display points, and `zIndex`. The defaults are blue, four points, and zero. Routes draw from low to high `zIndex`, preserving session order for equal values. `hitSlop` controls the route tap radius in display points. Zero or omission disables route taps.
 
 `dashPattern` lists alternating dash and gap lengths in display points, for example `[8, 6]`. It must be a nonempty, even-length list of positive lengths; omit it for a solid line. Changing it updates the existing line in place. Google maps on iOS draws dashes as geographic lengths, so they are rescaled to display points when the camera settles, and they stretch or shrink during a zoom gesture.
+
+`spans` colors parts of a route without resending its coordinates. Each span `{ from, strokeColor }` colors the route from `from` to the next span's `from`, or to the end. `from` is a coordinate index and may be fractional to start inside a segment. Spans need increasing `from` values in `[0, coordinates.length - 1)`. `strokeColor` takes any `ColorValue`. Before the first span the route uses its own `strokeColor`. A route cannot set both `spans` and `dashPattern`.
+
+- Progress: `[{ from: position, strokeColor: blue }]`, moving `position` as the trip advances.
+- Traffic bands: one span per speed change, at the point indexes a routing API returns.
+- A highlighted section: `[{ from: a, strokeColor: highlight }, { from: b, strokeColor: base }]`.
 
 ## Marker callouts
 
@@ -89,7 +95,7 @@ Capture `MapSurfaceMethods` with `onRef`. Wait for `onReady` before using the re
 
 `onPoiTap` reports taps on the map's built-in points of interest as `{ placeId?, name, coordinate }`. A POI tap does not also emit `onTap`, and none arrives during an active drag. On Google maps, `placeId` is the Google Place ID. On MapKit it is the Apple map item identifier, resolved on iOS 18 and later and omitted on iOS 16 and 17; it is not a Google ID. MapKit makes POIs selectable only while `onPoiTap` is set, and closes its POI card at once.
 
-`onReady` means the laid-out provider and initial features are available. `onRendered` means the provider reported its first fully rendered map. `onTap` reports the coordinate, screen point, optional marker ID, and matching route IDs.
+`onReady` means the laid-out provider and initial features are available, including the routes from the first render. `onRendered` means the provider reported its first fully rendered map. `onTap` reports the coordinate, screen point, optional marker ID, and matching route IDs.
 
 Set `drag: { anchorMarkerIds: ['start', 'finish'] }` to connect a draggable route to markers from the `markers` prop. For fixed coordinates, use `drag: { anchors }`. Supply one or more anchors from a single source. A long press draws a temporary straight connector from each anchor to the preview point. A route with marker anchors is draggable while all its anchors are present. Moving or removing a connected marker during a drag cancels it. Drag hit testing uses the route's `hitSlop` or 20 points when omitted. Zero disables drag hits. Enable `pinDragEnabled` to allow a standalone pin drag when the press misses all draggable routes.
 
@@ -97,7 +103,7 @@ Style the drag preview with `drag.preview` on a route and `pinDragPreview` on th
 
 Set `drag.preview.style` to `'peel'` to lift an expanding span of the route as the pin moves away and reattach it as the pin returns. Peel uses the route endpoints for its limits and its simple fallback, even when anchors are supplied. The default style is `'simple'`. Only peel routes can omit both anchor fields.
 
-Peel previews require a flat, north-up camera and a solid, opaque foreground. If these conditions or the model startup fail, the drag uses simple connectors from the endpoints. The replacement uses the foreground route's width and color. To show a permanent background stroke, give it a separate ID, a lower `zIndex`, and omit its `drag` config. Only the pressed foreground is replaced and restored.
+Peel previews require a flat, north-up camera and a solid, opaque foreground without `spans`. If these conditions or the model startup fail, the drag uses simple connectors from the endpoints. The replacement uses the foreground route's width and color. To show a permanent background stroke, give it a separate ID, a lower `zIndex`, and omit its `drag` config. Only the pressed foreground is replaced and restored.
 
 Set `preview.offset` or `pinDragPreview.offset` to move the preview relative to the finger in display points. Positive `x` moves right and positive `y` moves down. The default is `{ x: 0, y: -32 }`. Use `{ x: 0, y: 0 }` to follow the finger directly. Drag hit testing starts at the finger. The map viewport clips the preview stroke, dot, and image. `onDrag` reports `start`, `rest`, `hover`, `end`, and `cancel`, with the offset preview coordinate and point, and optional route ID. Set `dragRestMs` to a positive duration in milliseconds to emit `rest` once the drag pointer stays still for that interval (zero or omitted disables `rest` events). Camera movement, a second finger, detachment, and `cancelDrag()` end an active gesture. Update your application state after `end` to persist the edit.
 

@@ -25,6 +25,7 @@ import {
   type MapProvider,
   type MapRoute,
   type MapSurfaceMethods,
+  type RouteSpan,
   type MapTap,
   type MapType,
 } from 'react-native-maps';
@@ -148,11 +149,16 @@ const routes: MapRoute[] = [
 
 type PreviewMode = 'simple' | 'peel';
 
-function demoRoutes(mode: PreviewMode, dashed: boolean, multiple: boolean): MapRoute[] {
+// Progress span starts on the three-point `route-outline`; `from` stays below 2.
+const progressStops: (RouteSpan[] | undefined)[] = [0, 0.5, 1.5].map((from) => [{ from, strokeColor: '#007AFF' }]);
+progressStops.push(undefined);
+
+function demoRoutes(mode: PreviewMode, dashed: boolean, multiple: boolean, spans: RouteSpan[] | undefined): MapRoute[] {
   return routes.map((route) => {
-    if (route.id === 'route-outline' && !multiple) {
+    if (route.id === 'route-outline') {
+      // Reuses `coordinates`, so moving the span restyles without resending geometry.
       const { drag: _, ...background } = route;
-      return background;
+      return { ...(multiple ? route : background), spans };
     }
     if (route.id === 'route' && mode !== 'simple') {
       return {
@@ -217,7 +223,12 @@ function MapDemo() {
   const [dragEvent, setDragEvent] = useState('none');
   const [previewMode, setPreviewMode] = useState<PreviewMode>('peel');
   const [multipleRoutes, setMultipleRoutes] = useState(false);
-  const visibleRoutes = useMemo(() => demoRoutes(previewMode, dashed, multipleRoutes), [previewMode, dashed, multipleRoutes]);
+  const [progressStop, setProgressStop] = useState(progressStops.length - 1);
+  const progressSpans = progressStops[progressStop];
+  const visibleRoutes = useMemo(
+    () => demoRoutes(previewMode, dashed, multipleRoutes, progressSpans),
+    [previewMode, dashed, multipleRoutes, progressSpans],
+  );
   const [cameraEvent, setCameraEvent] = useState('none');
   const markerTitleById = useMemo(
     () => new Map(markers.map((marker) => [marker.id, marker.title ?? marker.id])),
@@ -573,6 +584,10 @@ function MapDemo() {
                   <Button
                     title={dashed ? 'Solid connector' : 'Dashed connector'}
                     onPress={() => setDashed(!dashed)}
+                  />
+                  <Button
+                    title={`Progress ${progressSpans?.[0].from ?? 'off'}`}
+                    onPress={() => setProgressStop((stop) => (stop + 1) % progressStops.length)}
                   />
                 </Row>
                 <Text style={styles.detail}>
