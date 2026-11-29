@@ -25,7 +25,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     var currentCoordinate: Coordinate?
     var dropCandidates: [DropTargets.Candidate]? = nil
     var publishedHoverMarkerIds: [String] = []
-    var hoveredMarkerId: String? = nil
+    var hoveredMarkerIds = Set<String>()
 
     init(
       route: MapRoute?,
@@ -490,9 +490,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     active = nil
     pendingDraw?.invalidate()
     pendingDraw = nil
-    if drag.hoveredMarkerId != nil {
-      drag.hoveredMarkerId = nil
-      presenter?.setHoverTarget(nil, fallbackImage: nil)
+    if !drag.hoveredMarkerIds.isEmpty {
+      drag.hoveredMarkerIds.removeAll()
+      presenter?.setHoverTargets([], fallbackImage: nil)
     }
     if drag.cord != nil, let route = drag.route { presenter?.restoreDraggedRoute(route.id) }
     let restore = restoreCameraGestures
@@ -535,8 +535,8 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
         if drag.image === entry {
           self.displayPin(for: drag)
         }
-        if drag.hoverImage === entry, let hoveredId = drag.hoveredMarkerId {
-          self.presenter?.setHoverTarget(hoveredId, fallbackImage: image)
+        if drag.hoverImage === entry, !drag.hoveredMarkerIds.isEmpty {
+          self.presenter?.setHoverTargets(drag.hoveredMarkerIds, fallbackImage: image)
         }
       }
     }
@@ -695,8 +695,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private func buildDropCandidates(presenter: any MapPresenter) -> [DropTargets.Candidate] {
     var candidates: [DropTargets.Candidate] = []
     for (index, marker) in markers.enumerated() where marker.dropTarget == true {
-      let coordinate = presenter.displayedCoordinate(for: marker.id) ?? marker.coordinate.location
-      let projected = presenter.project(coordinate)
+      let projected = presenter.project(marker.coordinate.location)
       let size = presenter.markerIconSize(for: marker.id)
       let width = size.map { Double($0.width) } ?? DropTargets.defaultPinWidth
       let height = size.map { Double($0.height) } ?? DropTargets.defaultPinHeight
@@ -736,10 +735,12 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private func updateHover(coordinate: Coordinate? = nil) {
     guard let presenter, let drag = active else { return }
     let match = matchHover(drag, presenter: presenter)
-    let nextId = match.target?.id
-    if drag.hoveredMarkerId != nextId {
-      drag.hoveredMarkerId = nextId
-      presenter.setHoverTarget(nextId, fallbackImage: drag.hoverImage?.bitmap)
+    let sameHoverSet = drag.hoveredMarkerIds.count == match.markerIds.count &&
+      match.markerIds.allSatisfy { drag.hoveredMarkerIds.contains($0) }
+    if !sameHoverSet {
+      let nextIds = Set(match.markerIds)
+      drag.hoveredMarkerIds = nextIds
+      presenter.setHoverTargets(nextIds, fallbackImage: drag.hoverImage?.bitmap)
     }
     if match.markerIds != drag.publishedHoverMarkerIds {
       drag.publishedHoverMarkerIds = match.markerIds

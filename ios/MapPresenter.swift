@@ -17,20 +17,14 @@ protocol MapPresenter: AnyObject {
   func suspendCameraGestures() -> () -> Void
   /// Called by the SDK; `MapDragGesture` owns it and forwards one `.start` per `.idle`.
   var onCamera: ((MapCameraPhase) -> Void)? { get set }
-  /// Called on each camera frame during pans and zooms for smooth native marker layout updates.
-  var onCameraFrame: (() -> Void)? { get set }
   var camera: MapCamera { get }
   var flatNorthUp: Bool { get }
   func hideDraggedRoute(_ id: String)
   func restoreDraggedRoute(_ id: String)
-  /// Base icon size in display points for overlap layout and drop-target hit testing.
+  /// Base icon size in display points for drop-target hit testing.
   func markerIconSize(for id: String) -> CGSize?
-  /// Updates the marker's displayed native coordinate without changing its logical base coordinate.
-  func setMarkerDisplayedCoordinate(_ id: String, coordinate: CLLocationCoordinate2D)
-  /// Returns the marker's currently displayed native coordinate.
-  func displayedCoordinate(for id: String) -> CLLocationCoordinate2D?
-  /// Sets the currently hovered marker and the active drag's fallback `hoverImage` (`nil` clears hover).
-  func setHoverTarget(_ id: String?, fallbackImage: UIImage?)
+  /// Sets the currently hovered markers and the active drag's fallback `hoverImage` (empty clears hover).
+  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?)
   var onMarkerImageLoaded: (() -> Void)? { get set }
 
   func apply(_ options: MapOptions?)

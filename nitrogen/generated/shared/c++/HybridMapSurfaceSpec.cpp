@@ -46,8 +46,6 @@ namespace margelo::nitro::mapssession {
       prototype.registerHybridSetter("dropRadius", &HybridMapSurfaceSpec::setDropRadius);
       prototype.registerHybridGetter("dragRestMs", &HybridMapSurfaceSpec::getDragRestMs);
       prototype.registerHybridSetter("dragRestMs", &HybridMapSurfaceSpec::setDragRestMs);
-      prototype.registerHybridGetter("clusterMarkers", &HybridMapSurfaceSpec::getClusterMarkers);
-      prototype.registerHybridSetter("clusterMarkers", &HybridMapSurfaceSpec::setClusterMarkers);
       prototype.registerHybridGetter("onDrag", &HybridMapSurfaceSpec::getOnDrag);
       prototype.registerHybridSetter("onDrag", &HybridMapSurfaceSpec::setOnDrag);
       prototype.registerHybridMethod("setCamera", &HybridMapSurfaceSpec::setCamera);

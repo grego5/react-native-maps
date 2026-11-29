@@ -10,8 +10,6 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     init(_ key: MarkerImages.Key) { self.key = key }
   }
   private final class MarkerState {
-    var baseCoordinate = kCLLocationCoordinate2DInvalid
-    var displayedCoordinate = kCLLocationCoordinate2DInvalid
     var baseAnchor = CGPoint(x: 0.5, y: 1)
     var hoverIconRequest: IconRequest?
     var hoverBitmap: UIImage?
@@ -19,7 +17,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   private var markerIcons = [String: IconRequest]()
   private var markerBitmaps = [String: UIImage]()
   private var markerStates = [String: MarkerState]()
-  private var hoveredMarkerId: String?
+  private var hoveredMarkerIds = Set<String>()
   private var hoverFallbackImage: UIImage?
   private var openCalloutMarkerId: String?
   private let defaultPinImage = GMSMarker.markerImage(with: nil)
@@ -38,7 +36,6 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   var onCalloutClose: ((String) -> Void)?
   var onMarkerImageLoaded: (() -> Void)?
   var onCamera: ((MapCameraPhase) -> Void)?
-  var onCameraFrame: (() -> Void)?
   var view: UIView { map }
 
   override init() {
@@ -55,8 +52,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
         markerIcons.removeValue(forKey: id)
         markerBitmaps.removeValue(forKey: id)
         markerStates.removeValue(forKey: id)
-        if hoveredMarkerId == id {
-          hoveredMarkerId = nil
+        if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
           hoverFallbackImage = nil
         }
         if openCalloutMarkerId == id { notifyCalloutClosed(id) }
@@ -64,28 +60,16 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
       }
     }
     for (rank, spec) in orderedMarkers(specs).enumerated() {
-      let baseLocation = spec.coordinate.location
+      let location = spec.coordinate.location
       let isNew = markers[spec.id] == nil
-      let marker = markers[spec.id] ?? GMSMarker(position: baseLocation)
-      let state: MarkerState
-      if let existingState = markerStates[spec.id] {
-        state = existingState
-      } else {
+      let marker = markers[spec.id] ?? GMSMarker(position: location)
+      let state = markerStates[spec.id] ?? {
         let created = MarkerState()
-        created.baseCoordinate = baseLocation
-        created.displayedCoordinate = baseLocation
         markerStates[spec.id] = created
-        state = created
-      }
-      let wasAtBase = state.displayedCoordinate.latitude == state.baseCoordinate.latitude &&
-        state.displayedCoordinate.longitude == state.baseCoordinate.longitude
-      if state.baseCoordinate.latitude != baseLocation.latitude ||
-          state.baseCoordinate.longitude != baseLocation.longitude {
-        state.baseCoordinate = baseLocation
-        if wasAtBase {
-          state.displayedCoordinate = baseLocation
-          marker.position = baseLocation
-        }
+        return created
+      }()
+      if marker.position.latitude != location.latitude || marker.position.longitude != location.longitude {
+        marker.position = location
       }
       if marker.title != spec.title { marker.title = spec.title }
       if marker.snippet != spec.description { marker.snippet = spec.description }
@@ -161,37 +145,24 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     (markerBitmaps[id] ?? defaultPinImage).size
   }
 
-  func setMarkerDisplayedCoordinate(_ id: String, coordinate: CLLocationCoordinate2D) {
-    guard let marker = markers[id], let state = markerStates[id] else { return }
-    if state.displayedCoordinate.latitude == coordinate.latitude &&
-        state.displayedCoordinate.longitude == coordinate.longitude {
-      return
-    }
-    state.displayedCoordinate = coordinate
-    marker.position = coordinate
-  }
-
-  func displayedCoordinate(for id: String) -> CLLocationCoordinate2D? {
-    markerStates[id]?.displayedCoordinate
-  }
-
-  func setHoverTarget(_ id: String?, fallbackImage: UIImage?) {
-    let previousId = hoveredMarkerId
-    let nextFallback = id != nil ? fallbackImage : nil
-    if previousId == id && hoverFallbackImage === nextFallback { return }
-    hoveredMarkerId = id
+  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?) {
+    let nextFallback = ids.isEmpty ? nil : fallbackImage
+    let fallbackChanged = hoverFallbackImage !== nextFallback
+    if hoveredMarkerIds == ids && !fallbackChanged { return }
+    let previousIds = hoveredMarkerIds
+    hoveredMarkerIds = ids
     hoverFallbackImage = nextFallback
-    if let previousId, previousId != id {
-      applyMarkerIcon(previousId)
+    for id in previousIds where !ids.contains(id) {
+      applyMarkerIcon(id)
     }
-    if let id {
+    for id in ids where fallbackChanged || !previousIds.contains(id) {
       applyMarkerIcon(id)
     }
   }
 
   private func applyMarkerIcon(_ id: String) {
     guard let marker = markers[id] else { return }
-    let hoverSwap = hoveredMarkerId == id ? (markerStates[id]?.hoverBitmap ?? hoverFallbackImage) : nil
+    let hoverSwap = hoveredMarkerIds.contains(id) ? (markerStates[id]?.hoverBitmap ?? hoverFallbackImage) : nil
     marker.icon = hoverSwap ?? markerBitmaps[id]
   }
 
@@ -230,14 +201,14 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     guard state.hoverIconRequest?.key != key else { return }
     state.hoverIconRequest = nil
     state.hoverBitmap = nil
-    if hoveredMarkerId == id { applyMarkerIcon(id) }
+    if hoveredMarkerIds.contains(id) { applyMarkerIcon(id) }
     guard let key else { return }
     let request = IconRequest(key)
     state.hoverIconRequest = request
     MarkerImages.shared.load(key) { [weak self, weak state] result in
       guard let self, let state, state.hoverIconRequest === request, let image = try? result.get() else { return }
       state.hoverBitmap = image
-      if self.hoveredMarkerId == id { self.applyMarkerIcon(id) }
+      if self.hoveredMarkerIds.contains(id) { self.applyMarkerIcon(id) }
     }
   }
 
@@ -248,7 +219,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     markerIcons.removeAll()
     markerBitmaps.removeAll()
     markerStates.removeAll()
-    hoveredMarkerId = nil
+    hoveredMarkerIds.removeAll()
     hoverFallbackImage = nil
     openCalloutMarkerId = nil
     lines.removeAll()
@@ -283,10 +254,6 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
 
   func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
     onCamera?(.start)
-  }
-
-  func mapView(_ mapView: GMSMapView, didChange position: GMSCameraPosition) {
-    onCameraFrame?()
   }
 
   func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
@@ -326,10 +293,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   /// Returning true stops the SDK's camera move, so the selection that opens or toggles the info window happens here.
   func mapView(_ mapView: GMSMapView, didTap marker: GMSMarker) -> Bool {
     let id = marker.userData as? String
-    let state = id.flatMap { markerStates[$0] }
-    let coordinate = state?.baseCoordinate ?? marker.position
-    let pointCoordinate = state?.displayedCoordinate ?? marker.position
-    onSDKTap?(coordinate, pointCoordinate, id)
+    onSDKTap?(marker.position, marker.position, id)
     if marker.title != nil {
       if map.selectedMarker === marker {
         map.selectedMarker = nil
@@ -421,7 +385,6 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     onCalloutClose = nil
     onMarkerImageLoaded = nil
     onCamera = nil
-    onCameraFrame = nil
     map.delegate = nil
     clearFeatures()
   }

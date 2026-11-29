@@ -8,7 +8,6 @@ import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -20,7 +19,6 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.Projection
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Dash
@@ -37,7 +35,6 @@ import com.margelo.nitro.core.Promise
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Keep
@@ -65,42 +62,23 @@ class HybridMapSurface @JvmOverloads constructor(
 
   private class MarkerRecord(
     val handle: Marker,
-    var baseCoordinate: Coordinate,
-    var basePosition: LatLng,
-    var displayedPosition: LatLng,
+    var position: LatLng,
     var anchor: MapPoint,
-    var dropTarget: Boolean = false,
-    var zIndex: Double = 0.0,
-    var inputIndex: Int = 0,
     var iconRequest: IconRequest? = null,
     var bitmap: Bitmap? = null,
     var hoverIconRequest: IconRequest? = null,
     var hoverBitmap: Bitmap? = null,
-    var currentDx: Double = 0.0,
-    var currentDy: Double = 0.0,
-    var startDx: Double = 0.0,
-    var startDy: Double = 0.0,
-    var targetDx: Double = 0.0,
-    var targetDy: Double = 0.0,
-    var animStartNanos: Long = 0L,
-    var animating: Boolean = false,
   )
   private val markerRecords = mutableMapOf<String, MarkerRecord>()
-  private var hoveredMarkerId: String? = null
+  private var hoveredMarkerIds = HashSet<String>()
   private var hoverFallbackBitmap: Bitmap? = null
   private var openCalloutMarkerId: String? = null
   private var applyingMarkers = false
-  private var layoutDirty = false
-  private var lastLayoutZoom = Double.NaN
-  private var layoutAnimating = false
-  private val layoutTick = Choreographer.FrameCallback { frameTimeNanos ->
-    stepMarkerLayoutAnimation(frameTimeNanos)
-  }
   private var iconRefreshScheduled = false
   private val iconRefreshTask = Runnable {
     iconRefreshScheduled = false
     if (!attached || dropped || map == null) return@Runnable
-    refreshLayoutGeometry(animate = true)
+    host?.drag?.geometryChanged(viewportChanged = false)
   }
   private val routeHandles = mutableMapOf<String, Polyline>()
   private var appliedRoutes: Map<String, MapRoute> = emptyMap()
@@ -134,13 +112,6 @@ class HybridMapSurface @JvmOverloads constructor(
   override var pinDragPreview: DragPreview? = null
   override var dropRadius: Double? = null
   override var dragRestMs: Double? = null
-  override var clusterMarkers: Boolean? = null
-    set(value) {
-      if (field != value) {
-        field = value
-        layoutDirty = true
-      }
-    }
   override var onDrag: ((event: MapDragEvent) -> Unit)? = null
     set(value) {
       field = value
@@ -203,9 +174,6 @@ class HybridMapSurface @JvmOverloads constructor(
       liveMap.setOnCameraMoveStartedListener {
         if (map === liveMap) cameraPhase(liveMap, MapCameraPhase.START)
       }
-      liveMap.setOnCameraMoveListener {
-        if (map === liveMap) onCameraFrame(liveMap)
-      }
       liveMap.setOnCameraIdleListener {
         if (map === liveMap) cameraPhase(liveMap, MapCameraPhase.IDLE)
       }
@@ -218,13 +186,7 @@ class HybridMapSurface @JvmOverloads constructor(
       }
       liveMap.setOnMarkerClickListener { marker ->
         val id = marker.tag as? String
-        val record = id?.let(markerRecords::get)
-        reportTap(
-          liveMap,
-          record?.basePosition ?: marker.position,
-          id,
-          pointPosition = record?.displayedPosition ?: marker.position,
-        )
+        reportTap(liveMap, marker.position, id)
         if (marker.title != null) {
           if (marker.isInfoWindowShown) {
             marker.hideInfoWindow()
@@ -247,19 +209,9 @@ class HybridMapSurface @JvmOverloads constructor(
   private fun cameraPhase(liveMap: GoogleMap, phase: MapCameraPhase) {
     val moving = phase == MapCameraPhase.START
     host?.drag?.cameraMoving = moving
-    if (!moving) refreshLayoutGeometry(animate = true)
     if (cameraMoving == moving) return
     cameraMoving = moving
     if (attached && !dropped) onCameraMove?.invoke(MapCameraEvent(phase, liveMap.camera()))
-  }
-
-  private fun onCameraFrame(liveMap: GoogleMap) {
-    if (clusterMarkers == false || markers.size <= 1) return
-    val camera = liveMap.cameraPosition
-    if (camera.tilt != 0f || camera.bearing != 0f) return
-    val zoom = camera.zoom.toDouble()
-    if (lastLayoutZoom.isFinite() && abs(zoom - lastLayoutZoom) <= 0.005) return
-    updateMarkerLayout(liveMap, animate = true, notifyDrag = false)
   }
 
   /** Fits once the map exists and the host has a size; `signalReady` waits for it. */
@@ -274,7 +226,9 @@ class HybridMapSurface @JvmOverloads constructor(
     } catch (error: IllegalArgumentException) {
       Log.w("MapSurface", "initialFit ignored: ${error.message}")
     }
-    refreshLayoutGeometry(animate = false, viewportChanged = viewportChanged)
+    if (viewportChanged) {
+      host?.drag?.geometryChanged(viewportChanged = true, projection = liveMap.projection)
+    }
     signalReady()
     return true
   }
@@ -310,15 +264,13 @@ class HybridMapSurface @JvmOverloads constructor(
   }
 
   private fun clearFeatures() {
-    stopLayoutAnimation()
     host?.drag?.cancel()
     markerRecords.values.forEach { it.handle.remove() }
     routeHandles.values.forEach(Polyline::remove)
     markerRecords.clear()
-    hoveredMarkerId = null
+    hoveredMarkerIds.clear()
     hoverFallbackBitmap = null
     openCalloutMarkerId = null
-    lastLayoutZoom = Double.NaN
     routeHandles.clear()
     appliedRoutes = emptyMap()
     host?.drag?.commitFeatures(markers = emptyList(), routes = appliedRoutes)
@@ -330,24 +282,16 @@ class HybridMapSurface @JvmOverloads constructor(
     applyOptions(liveMap)
     val hadMarkersChange = markersDirty
     val hadRoutesChange = routesDirty
-    val hadLayoutChange = layoutDirty
-    val initialMount = markerRecords.isEmpty()
-    val markersLayoutChanged = applyMarkers(liveMap, context)
+    applyMarkers(liveMap, context)
     applyRoutes(liveMap, context)
-    val needsLayout = markersLayoutChanged || hadLayoutChange
-    if (needsLayout) {
-      cancelScheduledIconRefresh()
-      updateMarkerLayout(liveMap, animate = !initialMount, notifyDrag = false)
-    }
     if (hadMarkersChange || hadRoutesChange) {
+      if (hadMarkersChange) cancelScheduledIconRefresh()
       host?.drag?.commitFeatures(
         markers = if (hadMarkersChange) markers.asList() else null,
         routes = if (hadRoutesChange) appliedRoutes else null,
-        geometryChanged = needsLayout,
+        geometryChanged = hadMarkersChange,
         radiusChanged = radiusChanged,
       )
-    } else if (hadLayoutChange) {
-      host?.drag?.geometryChanged(viewportChanged = false)
     } else if (radiusChanged) {
       host?.drag?.dropRadiusChanged()
     }
@@ -372,17 +316,15 @@ class HybridMapSurface @JvmOverloads constructor(
     }
   }
 
-  private fun applyMarkers(liveMap: GoogleMap, context: Context): Boolean {
-    if (!markersDirty) return false
+  private fun applyMarkers(liveMap: GoogleMap, context: Context) {
+    if (!markersDirty) return
     markersDirty = false
-    var layoutAffected = false
-    val inputIndices = HashMap<String, Int>(markers.size)
-    for (i in markers.indices) inputIndices[markers[i].id] = i
     if (markerRecords.isNotEmpty()) {
-      val removed = markerRecords.entries.removeAll { (id, record) ->
-        if (id in inputIndices) false else {
-          if (hoveredMarkerId == id) {
-            hoveredMarkerId = null
+      val markerIds = HashSet<String>(markers.size)
+      for (marker in markers) markerIds.add(marker.id)
+      markerRecords.entries.removeAll { (id, record) ->
+        if (id in markerIds) false else {
+          if (hoveredMarkerIds.remove(id) && hoveredMarkerIds.isEmpty()) {
             hoverFallbackBitmap = null
           }
           if (openCalloutMarkerId == id) notifyCalloutClosed(id)
@@ -390,7 +332,6 @@ class HybridMapSurface @JvmOverloads constructor(
           true
         }
       }
-      if (removed) layoutAffected = true
     }
     // Ranks keep equal zIndex values in input order, which the SDK does not guarantee for equal floats.
     val ordered = markersInOrder(markers)
@@ -400,52 +341,31 @@ class HybridMapSurface @JvmOverloads constructor(
         val marker = ordered[rank]
         val position = marker.coordinate.toLatLng()
         val anchor = marker.anchor ?: DEFAULT_ANCHOR
-        val zIndex = marker.zIndex ?: 0.0
-        val inputIndex = inputIndices[marker.id] ?: rank
-        val existing = markerRecords[marker.id]
-        val record = existing ?: liveMap.addMarker(
+        val record = markerRecords[marker.id] ?: liveMap.addMarker(
           MarkerOptions().position(position).title(marker.title).snippet(marker.description),
         )?.let { handle ->
           handle.tag = marker.id
           handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-          layoutAffected = true
-          MarkerRecord(handle, marker.coordinate, position, position, anchor, marker.dropTarget == true, zIndex, inputIndex)
-            .also { markerRecords[marker.id] = it }
+          MarkerRecord(handle, position, anchor).also { markerRecords[marker.id] = it }
         } ?: continue
-        record.dropTarget = marker.dropTarget == true
         val native = record.handle
-        if (record.basePosition != position) {
-          record.baseCoordinate = marker.coordinate
-          record.basePosition = position
-          layoutAffected = true
-          if (record.currentDx == 0.0 && record.currentDy == 0.0 && !record.animating) {
-            record.displayedPosition = position
-            native.position = position
-          }
+        if (record.position != position) {
+          record.position = position
+          native.position = position
         }
         if (native.title != marker.title) native.title = marker.title
         if (native.snippet != marker.description) native.snippet = marker.description
         if (record.anchor != anchor) {
           record.anchor = anchor
           native.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-          layoutAffected = true
-        }
-        if (record.zIndex != zIndex) {
-          record.zIndex = zIndex
-          layoutAffected = true
-        }
-        if (record.inputIndex != inputIndex) {
-          record.inputIndex = inputIndex
-          layoutAffected = true
         }
         if (native.zIndex != rank.toFloat()) native.zIndex = rank.toFloat()
-        if (updateMarkerIcon(context, marker.id, record, marker.image)) layoutAffected = true
+        updateMarkerIcon(context, marker.id, record, marker.image)
         updateMarkerHoverIcon(context, marker.id, record, marker.hoverImage)
       }
     } finally {
       applyingMarkers = false
     }
-    return layoutAffected
   }
 
   private fun applyRoutes(liveMap: GoogleMap, context: Context) {
@@ -536,209 +456,28 @@ class HybridMapSurface @JvmOverloads constructor(
     host?.removeCallbacks(iconRefreshTask)
   }
 
-  private fun startLayoutAnimation() {
-    if (layoutAnimating) return
-    layoutAnimating = true
-    Choreographer.getInstance().postFrameCallback(layoutTick)
-  }
-
-  private fun stopLayoutAnimation() {
-    if (!layoutAnimating) return
-    layoutAnimating = false
-    Choreographer.getInstance().removeFrameCallback(layoutTick)
-  }
-
-  private fun stepMarkerLayoutAnimation(frameTimeNanos: Long) {
-    layoutAnimating = false
-    val liveMap = map ?: return
-    val view = host ?: return
-    if (dropped || !attached || view.width == 0 || view.height == 0) return
-    val camera = liveMap.cameraPosition
-    val flatNorthUp = camera.tilt == 0f && camera.bearing == 0f
-    val zoom = camera.zoom.toDouble()
-    val proj = if (flatNorthUp) null else liveMap.projection
-    val density = view.resources.displayMetrics.density
-    var anyAnimating = false
-    var dropTargetMoved = false
-
-    for (record in markerRecords.values) {
-      if (!record.animating) continue
-      if (record.dropTarget) dropTargetMoved = true
-      val elapsed = (frameTimeNanos - record.animStartNanos).coerceAtLeast(0L)
-      val t = (elapsed.toDouble() / LAYOUT_ANIM_NANOS.toDouble()).coerceIn(0.0, 1.0)
-      val inv = 1.0 - t
-      val eased = 1.0 - inv * inv * inv
-      if (t >= 1.0) {
-        record.animating = false
-        record.currentDx = record.targetDx
-        record.currentDy = record.targetDy
-      } else {
-        record.currentDx = record.startDx + (record.targetDx - record.startDx) * eased
-        record.currentDy = record.startDy + (record.targetDy - record.startDy) * eased
-        anyAnimating = true
-      }
-      applyDisplayedPosition(record, flatNorthUp, zoom, proj, density)
-    }
-
-    if (anyAnimating) startLayoutAnimation()
-    if (dropTargetMoved && !cameraMoving && host?.drag?.isCapturing == true) {
-      host?.drag?.geometryChanged(viewportChanged = false)
-    }
-  }
-
-  private fun refreshLayoutGeometry(animate: Boolean = false, viewportChanged: Boolean = false) {
-    cancelScheduledIconRefresh()
-    val liveMap = map ?: return
-    val view = host ?: return
-    if (view.width == 0 || view.height == 0) {
-      view.drag.geometryChanged(viewportChanged = viewportChanged, projection = null)
-      return
-    }
-    updateMarkerLayout(liveMap, animate = animate, notifyDrag = true, viewportChanged = viewportChanged)
-  }
-
-  private fun updateMarkerLayout(
-    liveMap: GoogleMap,
-    animate: Boolean,
-    notifyDrag: Boolean,
-    viewportChanged: Boolean = false,
-  ) {
-    val view = host ?: return
-    if (view.width == 0 || view.height == 0) return
-    layoutDirty = false
-    val density = view.resources.displayMetrics.density
-    val camera = liveMap.cameraPosition
-    val flatNorthUp = camera.tilt == 0f && camera.bearing == 0f
-    val zoom = camera.zoom.toDouble()
-    val center = camera.target.toCoordinate()
-    lastLayoutZoom = zoom
-    val enabled = clusterMarkers != false
-
-    var proj: Projection? = null
-    fun requireProj(): Projection = proj ?: liveMap.projection.also { proj = it }
-
-    val offsets: Map<String, MarkerLayout.Offset> = if (!enabled || markers.size <= 1) {
-      emptyMap()
-    } else {
-      val items = ArrayList<MarkerLayout.Item>(markers.size)
-      for (index in markers.indices) {
-        val marker = markers[index]
-        val record = markerRecords[marker.id] ?: continue
-        val px: Double
-        val py: Double
-        if (flatNorthUp) {
-          val offset = CameraMath.pointOffset(center, record.baseCoordinate, zoom)
-          px = offset.x
-          py = offset.y
-        } else {
-          val screen = requireProj().toScreenLocation(record.basePosition)
-          px = screen.x / density.toDouble()
-          py = screen.y / density.toDouble()
-        }
-        val bitmap = record.bitmap
-        val widthDp = bitmap?.let { it.width / density.toDouble() } ?: DropTargets.DEFAULT_PIN_WIDTH
-        val heightDp = bitmap?.let { it.height / density.toDouble() } ?: DropTargets.DEFAULT_PIN_HEIGHT
-        items.add(
-          MarkerLayout.Item(
-            id = marker.id,
-            x = px,
-            y = py,
-            width = widthDp,
-            height = heightDp,
-            anchorX = record.anchor.x,
-            anchorY = record.anchor.y,
-            zIndex = marker.zIndex ?: 0.0,
-            index = index,
-          ),
-        )
-      }
-      MarkerLayout.layout(items, MarkerLayout.DEFAULT_MARGIN)
-    }
-
-    val now = System.nanoTime()
-    var anyAnimating = false
-    for ((id, record) in markerRecords) {
-      val next = offsets[id] ?: MarkerLayout.ZERO
-      val snappingZero = next == MarkerLayout.ZERO && (record.targetDx != 0.0 || record.targetDy != 0.0)
-      val targetChanged = snappingZero || abs(next.dx - record.targetDx) > 0.25 || abs(next.dy - record.targetDy) > 0.25
-      if (targetChanged) {
-        if (animate) {
-          record.startDx = record.currentDx
-          record.startDy = record.currentDy
-          record.targetDx = next.dx
-          record.targetDy = next.dy
-          record.animStartNanos = now
-          record.animating = true
-        } else {
-          record.currentDx = next.dx
-          record.currentDy = next.dy
-          record.targetDx = next.dx
-          record.targetDy = next.dy
-          record.animating = false
-        }
-      } else if (!animate && record.animating) {
-        record.currentDx = next.dx
-        record.currentDy = next.dy
-        record.targetDx = next.dx
-        record.targetDy = next.dy
-        record.animating = false
-      }
-      if (record.animating) anyAnimating = true
-      applyDisplayedPosition(record, flatNorthUp, zoom, if (flatNorthUp) null else requireProj(), density)
-    }
-
-    if (anyAnimating) startLayoutAnimation() else stopLayoutAnimation()
-
-    if (notifyDrag) {
-      val dragProj = if (viewportChanged) requireProj() else null
-      view.drag.geometryChanged(viewportChanged = viewportChanged, projection = dragProj)
-    }
-  }
-
-  private fun applyDisplayedPosition(
-    record: MarkerRecord,
-    flatNorthUp: Boolean,
-    zoom: Double,
-    proj: Projection?,
-    density: Float,
-  ) {
-    val nextPosition = if (record.currentDx == 0.0 && record.currentDy == 0.0) {
-      record.basePosition
-    } else if (flatNorthUp) {
-      CameraMath.offset(record.baseCoordinate, zoom, record.currentDx, record.currentDy).toLatLng()
-    } else if (proj != null) {
-      val baseScreen = proj.toScreenLocation(record.basePosition)
-      proj.fromScreenLocation(
-        Point(
-          (baseScreen.x + record.currentDx * density).roundToInt(),
-          (baseScreen.y + record.currentDy * density).roundToInt(),
-        ),
-      ) ?: record.basePosition
-    } else {
-      record.basePosition
-    }
-    if (record.displayedPosition != nextPosition) {
-      record.displayedPosition = nextPosition
-      record.handle.position = nextPosition
-    }
-  }
-
-  private fun setHoverTarget(id: String?, fallbackBitmap: Bitmap?) {
-    val previousId = hoveredMarkerId
-    val nextFallback = if (id != null) fallbackBitmap else null
-    if (previousId == id && hoverFallbackBitmap === nextFallback) return
-    hoveredMarkerId = id
+  private fun setHoverTargets(ids: Set<String>, fallbackBitmap: Bitmap?) {
+    val nextFallback = if (ids.isNotEmpty()) fallbackBitmap else null
+    val fallbackChanged = hoverFallbackBitmap !== nextFallback
+    if (hoveredMarkerIds == ids && !fallbackChanged) return
+    val previousIds = hoveredMarkerIds
+    val nextIds = if (ids.isEmpty()) HashSet() else HashSet(ids)
+    hoveredMarkerIds = nextIds
     hoverFallbackBitmap = nextFallback
-    if (previousId != null && previousId != id) {
-      markerRecords[previousId]?.let { applyMarkerIcon(previousId, it) }
+    for (id in previousIds) {
+      if (id !in nextIds) {
+        markerRecords[id]?.let { applyMarkerIcon(id, it) }
+      }
     }
-    if (id != null) {
-      markerRecords[id]?.let { applyMarkerIcon(id, it) }
+    for (id in nextIds) {
+      if (fallbackChanged || id !in previousIds) {
+        markerRecords[id]?.let { applyMarkerIcon(id, it) }
+      }
     }
   }
 
   private fun applyMarkerIcon(id: String, record: MarkerRecord) {
-    val hoverBitmap = if (hoveredMarkerId == id) record.hoverBitmap ?: hoverFallbackBitmap else null
+    val hoverBitmap = if (id in hoveredMarkerIds) record.hoverBitmap ?: hoverFallbackBitmap else null
     val iconBitmap = hoverBitmap ?: record.bitmap
     record.handle.setIcon(iconBitmap?.let(BitmapDescriptorFactory::fromBitmap))
   }
@@ -758,13 +497,13 @@ class HybridMapSurface @JvmOverloads constructor(
       if (index % 2 == 0) Dash(pixels) else Gap(pixels)
     }
 
-  private fun updateMarkerIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?): Boolean {
-    if (record.iconRequest?.source == source) return false
+  private fun updateMarkerIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
+    if (record.iconRequest?.source == source) return
     record.bitmap = null
     applyMarkerIcon(id, record)
     if (source == null) {
       record.iconRequest = null
-      return true
+      return
     }
     val request = IconRequest(source)
     record.iconRequest = request
@@ -778,13 +517,12 @@ class HybridMapSurface @JvmOverloads constructor(
       current.applyMarkerIcon(id, live)
       if (!current.applyingMarkers) current.scheduleIconRefresh()
     }
-    return true
   }
 
   private fun updateMarkerHoverIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
     if (record.hoverIconRequest?.source == source) return
     record.hoverBitmap = null
-    if (hoveredMarkerId == id) applyMarkerIcon(id, record)
+    if (id in hoveredMarkerIds) applyMarkerIcon(id, record)
     if (source == null) {
       record.hoverIconRequest = null
       return
@@ -798,18 +536,13 @@ class HybridMapSurface @JvmOverloads constructor(
       if (live.hoverIconRequest !== request) return@load
       val bitmap = result.getOrNull() ?: return@load
       live.hoverBitmap = bitmap
-      if (current.hoveredMarkerId == id) current.applyMarkerIcon(id, live)
+      if (id in current.hoveredMarkerIds) current.applyMarkerIcon(id, live)
     }
   }
 
-  private fun reportTap(
-    liveMap: GoogleMap,
-    coordinate: LatLng,
-    markerId: String?,
-    pointPosition: LatLng = coordinate,
-  ) {
+  private fun reportTap(liveMap: GoogleMap, coordinate: LatLng, markerId: String?) {
     if (!attached || map !== liveMap || dropped || onTap == null) return
-    host?.drag?.mapTapped(coordinate.toCoordinate(), markerId, pointPosition)
+    host?.drag?.mapTapped(coordinate.toCoordinate(), markerId)
   }
 
   private fun reportPoi(liveMap: GoogleMap, poi: PointOfInterest) {
@@ -1004,7 +737,6 @@ class HybridMapSurface @JvmOverloads constructor(
 
   private fun releaseMap() {
     cancelScheduledIconRefresh()
-    stopLayoutAnimation()
     optionsDirty = true
     markersDirty = true
     routesDirty = true
@@ -1051,8 +783,7 @@ class HybridMapSurface @JvmOverloads constructor(
       hideRoute = this@HybridMapSurface::hideRoute,
       restoreRoute = this@HybridMapSurface::restoreRoute,
       baseMarkerBitmap = { id -> markerRecords[id]?.bitmap },
-      displayedPosition = { id -> markerRecords[id]?.displayedPosition },
-      setHoverTarget = this@HybridMapSurface::setHoverTarget,
+      setHoverTargets = this@HybridMapSurface::setHoverTargets,
       dispatchToMap = { event -> super.dispatchTouchEvent(event) },
       emitTap = { event -> onTap?.invoke(event) },
     ).apply { onDrag = this@HybridMapSurface.onDrag }
@@ -1064,7 +795,7 @@ class HybridMapSurface @JvmOverloads constructor(
       super.onLayout(changed, left, top, right, bottom)
       val didInitialFit = applyInitialFit(viewportChanged = changed)
       if (changed && !didInitialFit) {
-        refreshLayoutGeometry(animate = false, viewportChanged = true)
+        drag.geometryChanged(viewportChanged = true, projection = map?.projection)
       }
     }
 
@@ -1101,7 +832,6 @@ class HybridMapSurface @JvmOverloads constructor(
   private fun GoogleMap.camera() = cameraPosition.let { MapCamera(it.target.toCoordinate(), it.zoom.toDouble()) }
 
   private companion object {
-    const val LAYOUT_ANIM_NANOS = 180_000_000L
     val snapshotWriter = Executors.newSingleThreadExecutor()
     val DEFAULT_ANCHOR = MapPoint(0.5, 1.0)
   }

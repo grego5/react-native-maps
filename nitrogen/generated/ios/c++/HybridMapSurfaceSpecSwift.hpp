@@ -252,13 +252,6 @@ namespace margelo::nitro::mapssession {
     inline void setDragRestMs(std::optional<double> dragRestMs) noexcept override {
       _swiftPart.setDragRestMs(dragRestMs);
     }
-    inline std::optional<bool> getClusterMarkers() noexcept override {
-      auto __result = _swiftPart.getClusterMarkers();
-      return __result;
-    }
-    inline void setClusterMarkers(std::optional<bool> clusterMarkers) noexcept override {
-      _swiftPart.setClusterMarkers(clusterMarkers);
-    }
     inline std::optional<std::function<void(const MapDragEvent& /* event */)>> getOnDrag() noexcept override {
       auto __result = _swiftPart.getOnDrag();
       return __result;

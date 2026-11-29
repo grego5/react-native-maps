@@ -172,12 +172,6 @@ abstract class HybridMapSurfaceSpec: HybridView() {
   @set:Keep
   abstract var dragRestMs: Double?
   
-  @get:DoNotStrip
-  @get:Keep
-  @set:DoNotStrip
-  @set:Keep
-  abstract var clusterMarkers: Boolean?
-  
   abstract var onDrag: ((event: MapDragEvent) -> Unit)?
   
   private var onDrag_cxx: Func_void_MapDragEvent?

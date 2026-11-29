@@ -29,8 +29,7 @@ internal class SurfaceDrag(
   private val hideRoute: (String) -> Unit,
   private val restoreRoute: (String) -> Unit,
   private val baseMarkerBitmap: (String) -> Bitmap?,
-  private val displayedPosition: (String) -> LatLng?,
-  private val setHoverTarget: (String?, Bitmap?) -> Unit,
+  private val setHoverTargets: (Set<String>, Bitmap?) -> Unit,
   private val emitTap: (MapTap) -> Unit,
 ) {
   var onDrag: ((MapDragEvent) -> Unit)? = null
@@ -114,7 +113,7 @@ internal class SurfaceDrag(
     var cord: Cord? = null
     var dropCandidates: List<DropTargets.Candidate>? = null
     var publishedHoverMarkerIds: List<String> = emptyList()
-    var hoveredMarkerId: String? = null
+    var hoveredMarkerIds: Set<String> = emptySet()
   }
 
   private class Cord(
@@ -542,9 +541,9 @@ internal class SurfaceDrag(
     cancelRest()
     val drag = active ?: return
     active = null
-    if (drag.hoveredMarkerId != null) {
-      drag.hoveredMarkerId = null
-      setHoverTarget(null, null)
+    if (drag.hoveredMarkerIds.isNotEmpty()) {
+      drag.hoveredMarkerIds = emptySet()
+      setHoverTargets(emptySet(), null)
     }
     drag.cord?.let { cord ->
       PeelDragBridge.destroy(cord.session)
@@ -618,7 +617,7 @@ internal class SurfaceDrag(
         entry.bitmap = bitmap
         if (isActivePin) host.invalidate()
         if (isActiveHover) {
-          drag?.hoveredMarkerId?.let { setHoverTarget(it, bitmap) }
+          drag?.hoveredMarkerIds?.takeIf { it.isNotEmpty() }?.let { setHoverTargets(it, bitmap) }
         }
       }
     }
@@ -657,8 +656,7 @@ internal class SurfaceDrag(
     for (index in markers.indices) {
       val marker = markers[index]
       if (marker.dropTarget != true) continue
-      val latLng = displayedPosition(marker.id) ?: LatLng(marker.coordinate.latitude, marker.coordinate.longitude)
-      val projected = proj.toScreenLocation(latLng)
+      val projected = proj.toScreenLocation(LatLng(marker.coordinate.latitude, marker.coordinate.longitude))
       val bitmap = baseMarkerBitmap(marker.id)
       val widthDp = bitmap?.let { it.width / density.toDouble() } ?: DropTargets.DEFAULT_PIN_WIDTH
       val heightDp = bitmap?.let { it.height / density.toDouble() } ?: DropTargets.DEFAULT_PIN_HEIGHT
@@ -692,10 +690,12 @@ internal class SurfaceDrag(
 
   private fun updateHover(drag: Drag, coordinate: Coordinate? = null) {
     val match = matchHover(drag)
-    val nextId = match.target?.id
-    if (drag.hoveredMarkerId != nextId) {
-      drag.hoveredMarkerId = nextId
-      setHoverTarget(nextId, drag.hoverImage?.bitmap)
+    val sameHoverSet = drag.hoveredMarkerIds.size == match.markerIds.size &&
+      match.markerIds.all(drag.hoveredMarkerIds::contains)
+    if (!sameHoverSet) {
+      val nextIds = if (match.markerIds.isEmpty()) emptySet() else HashSet(match.markerIds)
+      drag.hoveredMarkerIds = nextIds
+      setHoverTargets(nextIds, drag.hoverImage?.bitmap)
     }
     if (match.markerIds != drag.publishedHoverMarkerIds) {
       if (dispatch(drag, MapDragPhase.HOVER, match, coordinate)) {

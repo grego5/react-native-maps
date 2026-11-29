@@ -9,8 +9,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
 
   private final class Annotation: MKPointAnnotation {
     var id = ""
-    var baseCoordinate = kCLLocationCoordinate2DInvalid
-    var displayedCoordinate = kCLLocationCoordinate2DInvalid
     var iconRequest: IconRequest?
     var icon: UIImage?
     var hoverIconRequest: IconRequest?
@@ -52,12 +50,11 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   private var poiSelectedAt: CFTimeInterval?
   private var openCalloutMarkerId: String?
   private var calloutOpenedAt: CFTimeInterval = 0
-  private var hoveredMarkerId: String?
+  private var hoveredMarkerIds = Set<String>()
   private var hoverFallbackImage: UIImage?
   private var applyingMarkers = false
   var needsMapTapRecognizer: Bool { true }
   var onCamera: ((MapCameraPhase) -> Void)?
-  var onCameraFrame: (() -> Void)?
   var view: UIView { map }
 
   override init() {
@@ -71,8 +68,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     if !markers.isEmpty {
       let ids = Set(specs.lazy.map(\.id))
       for id in markers.keys.filter({ !ids.contains($0) }) {
-        if hoveredMarkerId == id {
-          hoveredMarkerId = nil
+        if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
           hoverFallbackImage = nil
         }
         if openCalloutMarkerId == id { notifyCalloutClosed(id) }
@@ -81,17 +77,11 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     }
     let ordered = orderedMarkers(specs)
     for (rank, spec) in ordered.enumerated() {
-      let baseLocation = spec.coordinate.location
+      let location = spec.coordinate.location
       if let marker = markers[spec.id] {
-        let wasAtBase = marker.displayedCoordinate.latitude == marker.baseCoordinate.latitude &&
-          marker.displayedCoordinate.longitude == marker.baseCoordinate.longitude
-        if marker.baseCoordinate.latitude != baseLocation.latitude ||
-            marker.baseCoordinate.longitude != baseLocation.longitude {
-          marker.baseCoordinate = baseLocation
-          if wasAtBase {
-            marker.displayedCoordinate = baseLocation
-            marker.coordinate = baseLocation
-          }
+        if marker.coordinate.latitude != location.latitude ||
+            marker.coordinate.longitude != location.longitude {
+          marker.coordinate = location
         }
         if marker.title != spec.title { marker.title = spec.title }
         if marker.subtitle != spec.description { marker.subtitle = spec.description }
@@ -105,9 +95,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       } else {
         let marker = Annotation()
         marker.id = spec.id
-        marker.baseCoordinate = baseLocation
-        marker.displayedCoordinate = baseLocation
-        marker.coordinate = baseLocation
+        marker.coordinate = location
         marker.title = spec.title
         marker.subtitle = spec.description
         marker.anchor = spec.anchorPoint
@@ -144,7 +132,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     guard marker.hoverIconRequest?.key != key else { return }
     marker.hoverIconRequest = nil
     marker.hoverIcon = nil
-    if hoveredMarkerId == id, let view = map.view(for: marker) { configure(view, for: marker) }
+    if hoveredMarkerIds.contains(id), let view = map.view(for: marker) { configure(view, for: marker) }
     guard let key else { return }
     let request = IconRequest(key)
     marker.hoverIconRequest = request
@@ -152,14 +140,14 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       guard let self, let marker, marker.hoverIconRequest === request,
             let image = try? result.get() else { return }
       marker.hoverIcon = image
-      if self.hoveredMarkerId == id, let view = self.map.view(for: marker) {
+      if self.hoveredMarkerIds.contains(id), let view = self.map.view(for: marker) {
         self.configure(view, for: marker)
       }
     }
   }
 
   private func configure(_ view: MKAnnotationView, for marker: Annotation) {
-    let hoverSwap = hoveredMarkerId == marker.id ? (marker.hoverIcon ?? hoverFallbackImage) : nil
+    let hoverSwap = hoveredMarkerIds.contains(marker.id) ? (marker.hoverIcon ?? hoverFallbackImage) : nil
     let icon = hoverSwap ?? marker.icon ?? defaultIcon
     let anchor = marker.anchor
     let size = icon?.size ?? .zero
@@ -253,32 +241,22 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     (markers[id]?.icon ?? defaultIcon)?.size
   }
 
-  func setMarkerDisplayedCoordinate(_ id: String, coordinate: CLLocationCoordinate2D) {
-    guard let marker = markers[id] else { return }
-    if marker.displayedCoordinate.latitude == coordinate.latitude &&
-        marker.displayedCoordinate.longitude == coordinate.longitude {
-      return
-    }
-    marker.displayedCoordinate = coordinate
-    marker.coordinate = coordinate
-  }
-
-  func displayedCoordinate(for id: String) -> CLLocationCoordinate2D? {
-    markers[id]?.displayedCoordinate
-  }
-
-  func setHoverTarget(_ id: String?, fallbackImage: UIImage?) {
-    let previousId = hoveredMarkerId
-    let nextFallback = id != nil ? fallbackImage : nil
-    if previousId == id && hoverFallbackImage === nextFallback { return }
-    hoveredMarkerId = id
+  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?) {
+    let nextFallback = ids.isEmpty ? nil : fallbackImage
+    let fallbackChanged = hoverFallbackImage !== nextFallback
+    if hoveredMarkerIds == ids && !fallbackChanged { return }
+    let previousIds = hoveredMarkerIds
+    hoveredMarkerIds = ids
     hoverFallbackImage = nextFallback
-    if let previousId, previousId != id, let previous = markers[previousId],
-       let view = map.view(for: previous) {
-      configure(view, for: previous)
+    for id in previousIds where !ids.contains(id) {
+      if let marker = markers[id], let view = map.view(for: marker) {
+        configure(view, for: marker)
+      }
     }
-    if let id, let marker = markers[id], let view = map.view(for: marker) {
-      configure(view, for: marker)
+    for id in ids where fallbackChanged || !previousIds.contains(id) {
+      if let marker = markers[id], let view = map.view(for: marker) {
+        configure(view, for: marker)
+      }
     }
   }
 
@@ -310,7 +288,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     map.removeOverlays(lines.values.map { $0 })
     markers.removeAll()
     markerOrder.removeAll()
-    hoveredMarkerId = nil
+    hoveredMarkerIds.removeAll()
     hoverFallbackImage = nil
     openCalloutMarkerId = nil
     calloutOpenedAt = 0
@@ -355,7 +333,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     for id in markerOrder.reversed() {
       guard let marker = markers[id], let view = map.view(for: marker), !view.isHidden else { continue }
       if view.point(inside: view.convert(point, from: map), with: nil) {
-        return (id, marker.baseCoordinate)
+        return (id, marker.coordinate)
       }
     }
     return nil
@@ -390,10 +368,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
 
   func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
     onCamera?(.start)
-  }
-
-  func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-    onCameraFrame?()
   }
 
   func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
@@ -564,7 +538,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     onCalloutClose = nil
     onMarkerImageLoaded = nil
     onCamera = nil
-    onCameraFrame = nil
     map.delegate = nil
     snapshotters.values.forEach { $0.cancel() }
     snapshotters.removeAll()

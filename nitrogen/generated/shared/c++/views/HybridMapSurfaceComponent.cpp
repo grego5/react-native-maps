@@ -37,7 +37,6 @@ namespace margelo::nitro::mapssession::views {
     pinDragPreview(nitro::ReactProp<std::optional<DragPreview>>::fromRawValue("MapSurface", "pinDragPreview", rawProps, sourceProps.pinDragPreview)),
     dropRadius(nitro::ReactProp<std::optional<double>>::fromRawValue("MapSurface", "dropRadius", rawProps, sourceProps.dropRadius)),
     dragRestMs(nitro::ReactProp<std::optional<double>>::fromRawValue("MapSurface", "dragRestMs", rawProps, sourceProps.dragRestMs)),
-    clusterMarkers(nitro::ReactProp<std::optional<bool>>::fromRawValue("MapSurface", "clusterMarkers", rawProps, sourceProps.clusterMarkers)),
     onDrag(nitro::ReactProp<std::optional<std::function<void(const MapDragEvent& /* event */)>>>::fromRawValue("MapSurface", "onDrag", rawProps, sourceProps.onDrag)),
     hybridRef(nitro::ReactProp<std::optional<std::function<void(const std::shared_ptr<HybridMapSurfaceSpec>& /* ref */)>>>::fromRawValue("MapSurface", "hybridRef", rawProps, sourceProps.hybridRef)) {
 #ifdef ANDROID
@@ -63,7 +62,6 @@ namespace margelo::nitro::mapssession::views {
       case hashString("pinDragPreview"): return true;
       case hashString("dropRadius"): return true;
       case hashString("dragRestMs"): return true;
-      case hashString("clusterMarkers"): return true;
       case hashString("onDrag"): return true;
       case hashString("hybridRef"): return true;
       default: return false;

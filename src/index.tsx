@@ -78,8 +78,6 @@ export type MapSurfaceProps = Omit<ViewProps, 'children'> & MapOptions & {
   dropRadius?: number;
   /** Milliseconds the drag pointer must stay still before emitting a `rest` drag event. Zero or omitted disables `rest` events. */
   dragRestMs?: number;
-  /** Spreads overlapping markers into a compact native 3-row grid (4 pt margin) at the current zoom. Defaults to true. */
-  clusterMarkers?: boolean;
   onDrag?: (event: MapDragEvent) => void;
   onRef?: (ref: MapSurfaceMethods) => void;
 };

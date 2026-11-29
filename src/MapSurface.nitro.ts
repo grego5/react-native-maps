@@ -122,11 +122,11 @@ export interface MapDragEvent {
   routeId?: string;
   /** Every draggable route under the press, nearest first; the same on every event of one drag. */
   routeIds: string[];
-  /** On `hover` and `end`: the highlighted drop-target marker, if any. */
+  /** On `hover` and `end`: the top-ranked hovered drop-target marker (`markerIds[0]`), if any. */
   targetId?: string;
   /** Screen point of `targetId`'s coordinate in display points, when `targetId` is set. */
   targetPoint?: MapPoint;
-  /** On `hover` and `end`: eligible drop-target markers whose hit area contains the lifted point, highest `zIndex` first, then nearest, then input order. */
+  /** On `hover` and `end`: all eligible drop-target markers whose hit area contains the lifted point, highest `zIndex` first, then nearest, then input order. All listed markers swap to their active `hoverImage` while hovered. */
   markerIds: string[];
 }
 
@@ -211,8 +211,6 @@ export interface MapSurfaceProps extends HybridViewProps {
   dropRadius?: number;
   /** Milliseconds the drag pointer must stay still before emitting a `rest` drag event. Zero or omitted disables `rest` events. */
   dragRestMs?: number;
-  /** Spreads overlapping markers into a compact native 3-row grid (4 pt margin) at the current zoom. Defaults to true. */
-  clusterMarkers?: boolean;
   onDrag?: (event: MapDragEvent) => void;
 }
 

@@ -208,7 +208,6 @@ function MapDemo() {
   const [indoors, setIndoors] = useState(true);
   // Markers and routes
   const [markers, setMarkers] = useState(routeMarkers);
-  const [clusterMarkers, setClusterMarkers] = useState(true);
   const [dashed, setDashed] = useState(true);
   const [hoverTarget, setHoverTarget] = useState<{ targetId?: string; markerIds: string[] } | null>(null);
   const [dropChoices, setDropChoices] = useState<{ candidateIds: string[]; selectedId: string } | null>(null);
@@ -303,7 +302,6 @@ function MapDemo() {
             pinDragEnabled
             pinDragPreview={pinDragPreview}
             dropRadius={0}
-            clusterMarkers={clusterMarkers}
             onDrag={onDrag}
             mapStyle={poisHidden ? hidePoiStyle : undefined}
             mapType={mapType}
@@ -492,11 +490,6 @@ function MapDemo() {
             {section === 'Markers' && (
               <>
                 <Row>
-                  <Button
-                    title={clusterMarkers ? 'Spread overlap: On' : 'Spread overlap: Off'}
-                    selected={clusterMarkers}
-                    onPress={() => setClusterMarkers(!clusterMarkers)}
-                  />
                   <Button
                     title="Show stack"
                     onPress={() => setMarkers([...routeMarkers, ...stackMarkers])}
