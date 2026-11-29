@@ -1,24 +1,29 @@
-# Route drag previews
+# Route changes and color spans
 
 ## Goal
 
-Move the shared C++ sources to `core/`, then ship the lab's flexible cord and reversible progressive peel on Android, MapKit, and Google Maps on iOS. Finish the sticky model and ship `'sticky'` in a later milestone.
+Stop sending the whole `routes` array to native code on every change. The wrapper compares the new routes with the last ones it sent and calls a private native method with only what changed: new geometry, new style, removed IDs, and the order when it changed. On top of that path, add `spans`, a route style field that colors parts of a route, so progress, traffic bands, and highlights never resend coordinates.
 
 ## Constraints
 
-- Preserve the existing straight preview, long-press hit testing, standalone pin drags, drag events, and drop coordinates.
-- Curved previews support flat, north-up views of solid, opaque routes, with `'simple'` as the fallback. Flexible uses the route endpoints. The whole-route cord remains available, and its progressive peel option reattaches as the touch returns.
-- The later sticky variant uses configured anchor limits, distance-driven grip and resistance, and irreversible release during the drag. A stationary touch holds its current state.
-- Keep route data in the application. The native surface owns the drag session and temporary provider overlays.
-- Follow [repository instructions](AGENTS.md) and the [validation guide](docs/validation.md). Report builds separately from device and simulator checks.
+- The public `routes` prop stays. Geometry changes need a new `coordinates` array; a reused array means unchanged geometry. Style fields are compared by value.
+- Native code never compares coordinates. It sets paths for `set`, updates styles for `restyle`, removes IDs, and re-ranks only when the order or a `zIndex` changed.
+- A route drag is cancelled when the dragged route changes. Routes with spans use the simple drag preview.
+- `spans` and `dashPattern` are mutually exclusive; the wrapper rejects a route with both. MapKit draws spans with a custom path renderer.
+- No backward compatibility for the native `routes` prop. Follow [repository instructions](AGENTS.md) and the [validation guide](docs/validation.md). Report builds separately from device and simulator checks.
 
 ## Tasks
 
 | # | Task | Outcome |
 | --- | --- | --- |
-| 14 | [Flexible cord model and viewer](Tasks/14-peel-drag-preview.md) | Shared spline, replay harness, and early Kotlin and Swift bridge smoke checks |
-| 15 | [Progressive peel model and viewer](Tasks/15-peel-cuts-and-release.md) | Reversible endpoint-limited peel and active-only output in the lab |
-| 16 | [Move shared C++ sources to `core/`](Tasks/16-rename-shared-core.md) | The same shared code builds, ships, and runs from the new path |
-| 17 | [Mobile flexible cord and progressive peel](Tasks/17-native-peel-integration.md) | Simple and flexible previews, including the flexible progressive peel option, on all providers |
-| 18 | [Sticky release, grip, and fill](Tasks/18-sticky-grip-and-fill.md) | Anchor-limited irreversible release and stroke-aligned fills in the lab |
-| 19 | [Mobile sticky preview](Tasks/19-native-sticky-integration.md) | Public sticky preview using the provider route handling from task 17 |
+| 20 | [Route change contract and wrapper diff](Tasks/20-route-change-contract.md) | `applyRouteChanges` spec, `spans` type, wrapper diff, and a Node diff test. Native builds break until 21 and 22 |
+| 21 | [iOS route store and incremental presenters](Tasks/21-ios-route-changes.md) | MapKit and Google iOS apply route deltas; the drag cancels on its route's change |
+| 22 | [Android route store and incremental apply](Tasks/22-android-route-changes.md) | Android applies route deltas the same way |
+| 23 | [Route span math and Google iOS color spans](Tasks/23-google-ios-route-spans.md) | Shared Swift run math with a test; Google iOS draws spans |
+| 24 | [MapKit color span renderer](Tasks/24-mapkit-route-spans.md) | Custom renderer and snapshot drawing for spans |
+| 25 | [Android color spans](Tasks/25-android-route-spans.md) | `StyleSpan` colors |
+| 26 | [Docs, example, and runtime checklist](Tasks/26-route-changes-docs-and-checks.md) | Documented contract, example controls, and checklist items |
+
+Tasks 23 to 25 depend only on 20 to 22 and can run in any order, except that 24 reuses `RouteSpans.swift` from 23.
+
+The sticky preview ([18](Tasks/18-sticky-grip-and-fill.md), [19](Tasks/19-native-sticky-integration.md)) is still planned and paused until this work lands.
