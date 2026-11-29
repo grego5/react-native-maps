@@ -165,6 +165,11 @@ extension MapRoute {
   var lineDash: [CGFloat]? { dashPattern.map { $0.map { CGFloat($0) } } }
 }
 
+func sameRouteSpans(_ a: [RouteSpan]?, _ b: [RouteSpan]?) -> Bool {
+  let a = a ?? [], b = b ?? []
+  return a.count == b.count && zip(a, b).allSatisfy { $0.0.from == $0.1.from && $0.0.strokeColor == $0.1.strokeColor }
+}
+
 func sameRouteGeometry(_ a: [Coordinate], _ b: [Coordinate]) -> Bool {
   a.count == b.count && zip(a, b).allSatisfy {
     $0.0.latitude == $0.1.latitude && $0.0.longitude == $0.1.longitude

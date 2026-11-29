@@ -119,7 +119,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
       line.strokeColor = route.lineColor
       line.strokeWidth = route.lineWidth
       routeSpecsById[route.id] = route
-      applyLinePattern(route, to: line)
+      applyStyleSpans(route, to: line)
       if existing == nil {
         line.map = map
         lines[route.id] = line
@@ -130,8 +130,9 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
       guard let line = lines[route.id] else { continue }
       if old.strokeColor != route.strokeColor { line.strokeColor = route.lineColor }
       if old.strokeWidth != route.strokeWidth { line.strokeWidth = route.lineWidth }
-      if old.dashPattern != route.dashPattern || old.strokeColor != route.strokeColor {
-        applyLinePattern(route, to: line)
+      if old.dashPattern != route.dashPattern || old.strokeColor != route.strokeColor ||
+          !sameRouteSpans(old.spans, route.spans) {
+        applyStyleSpans(route, to: line)
       }
     }
     if let ranked = delta.ranked {
@@ -142,12 +143,22 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     }
   }
 
-  /// Dashes for a dashed route; clears spans when the route is solid.
-  private func applyLinePattern(_ route: MapRoute, to line: GMSPolyline) {
-    if route.dashPattern != nil {
+  /// Color spans, dashes, or neither. `strokeColor` is ignored while `spans` is set, so the base color is
+  /// an explicit run. Spans win if a route bypassed the wrapper and set both.
+  private func applyStyleSpans(_ route: MapRoute, to line: GMSPolyline) {
+    if let spans = route.spans, !spans.isEmpty, let path = line.path {
+      dashedRoutes.remove(route.id)
+      let base = route.lineColor
+      let runs = RouteSpans.runs(from: spans.map(\.from), pointCount: Int(path.count()))
+      line.spans = runs.map { run in
+        let color = run.color < 0 ? base : parseHexColor(spans[run.color].strokeColor)
+        return GMSStyleSpan(style: .solidColor(color), segments: run.end - run.start)
+      }
+    } else if route.dashPattern != nil {
       dashedRoutes.insert(route.id)
       applyDashes(route, to: line)
-    } else if dashedRoutes.remove(route.id) != nil {
+    } else {
+      dashedRoutes.remove(route.id)
       line.spans = nil
     }
   }
