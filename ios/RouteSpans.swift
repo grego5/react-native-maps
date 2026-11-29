@@ -31,4 +31,27 @@ enum RouteSpans {
     }
     return runs
   }
+
+  /// The points of `run`: its interpolated fractional ends and every whole index strictly inside it.
+  static func points(_ points: [CGPoint], in run: ColorRun) -> [CGPoint] {
+    guard points.count >= 2, run.end > run.start else { return [] }
+    var result: [CGPoint] = [point(points, at: run.start)]
+    var index = Int(run.start.rounded(.down)) + 1
+    while index < points.count - 1 && Double(index) < run.end {
+      result.append(points[index])
+      index += 1
+    }
+    result.append(point(points, at: run.end))
+    return result
+  }
+
+  /// The point at a coordinate-index position, interpolated inside its segment.
+  private static func point(_ points: [CGPoint], at position: Double) -> CGPoint {
+    let last = points.count - 1
+    let clamped = min(max(position, 0), Double(last))
+    let index = min(Int(clamped.rounded(.down)), last - 1)
+    let t = CGFloat(clamped - Double(index))
+    let a = points[index], b = points[index + 1]
+    return CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+  }
 }

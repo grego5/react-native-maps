@@ -163,6 +163,18 @@ extension MapRoute {
 
   /// Dash and gap lengths in display points, or nil for a solid line.
   var lineDash: [CGFloat]? { dashPattern.map { $0.map { CGFloat($0) } } }
+
+  var hasSpans: Bool { spans?.isEmpty == false }
+
+  /// Color runs for a route with spans over `pointCount` points, or nil without spans.
+  func spanPaint(pointCount: Int) -> SpanPaint? {
+    guard let spans, !spans.isEmpty else { return nil }
+    return SpanPaint(
+      runs: RouteSpans.runs(from: spans.map(\.from), pointCount: pointCount),
+      colors: spans.map { parseHexColor($0.strokeColor).cgColor },
+      base: lineColor.cgColor
+    )
+  }
 }
 
 func sameRouteSpans(_ a: [RouteSpan]?, _ b: [RouteSpan]?) -> Bool {

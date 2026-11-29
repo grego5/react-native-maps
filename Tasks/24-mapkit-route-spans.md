@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented; `RouteSpansTest` passes on Windows. Apple-only iOS build and simulator checks not run (no Mac).
 
 ## Objective
 

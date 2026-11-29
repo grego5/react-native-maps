@@ -49,6 +49,18 @@ enum RouteSpansTest {
     expect(runs([1], 1).isEmpty, "one point")
     expect(runs([], 0).isEmpty, "no points")
 
+    // 7. Run points interpolate fractional ends and keep whole indexes inside.
+    let line = [CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 0)]
+    expect(
+      RouteSpans.points(line, in: Run(start: 0.5, end: 1.5, color: 0)) == [CGPoint(x: 5, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 15, y: 0)],
+      "fractional run points"
+    )
+    expect(RouteSpans.points(line, in: Run(start: 0, end: 2, color: 0)) == line, "whole run points")
+    expect(
+      RouteSpans.points(line, in: Run(start: 1, end: 2, color: 0)) == [CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 0)],
+      "last segment points"
+    )
+
     print("RouteSpans Swift tests passed")
   }
 }
