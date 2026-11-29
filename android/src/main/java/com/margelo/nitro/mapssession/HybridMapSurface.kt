@@ -31,6 +31,7 @@ import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.PointOfInterest
 import com.google.android.gms.maps.model.Polyline
 import com.google.android.gms.maps.model.PolylineOptions
+import com.google.android.gms.maps.model.StyleSpan
 import com.margelo.nitro.core.Promise
 import java.io.File
 import java.lang.ref.WeakReference
@@ -399,30 +400,29 @@ class HybridMapSurface @JvmOverloads constructor(
   private fun applyRouteDelta(liveMap: GoogleMap, context: Context, delta: RouteDelta) {
     for (id in delta.removed) routeHandles.remove(id)?.remove()
     val density = context.resources.displayMetrics.density
-    for ((_, route) in delta.geometry) {
+    for ((old, route) in delta.geometry) {
       val points = route.coordinates.map { it.toLatLng() }
       val width = routeWidth(route, density)
-      val color = routeColor(route)
-      val pattern = route.dashPattern?.let { dashPattern(it, density) }
       val existing = routeHandles[route.id]
       if (existing == null) {
         // Placed by the `ranked` step, which every added ID produces.
-        routeHandles[route.id] = liveMap.addPolyline(
-          PolylineOptions().addAll(points).width(width).color(color).pattern(pattern).zIndex(0f),
-        )
+        val line = liveMap.addPolyline(PolylineOptions().addAll(points).width(width).zIndex(0f))
+        routeHandles[route.id] = line
+        applyLinePaint(line, route, hadSpans = false, density)
       } else {
+        // Spans are tied to the point list, so they are set again on the new points.
         existing.points = points
         existing.width = width
-        existing.color = color
-        existing.pattern = pattern
+        applyLinePaint(existing, route, hadSpans = old?.hasSpans == true, density)
       }
     }
     for ((old, route) in delta.restyled) {
       val line = routeHandles[route.id] ?: continue
       if (old.strokeWidth != route.strokeWidth) line.width = routeWidth(route, density)
-      if (old.strokeColor != route.strokeColor) line.color = routeColor(route)
-      if (!old.dashPattern.contentEquals(route.dashPattern)) {
-        line.pattern = route.dashPattern?.let { dashPattern(it, density) }
+      if (old.strokeColor != route.strokeColor || !old.dashPattern.contentEquals(route.dashPattern) ||
+        !old.spans.contentEquals(route.spans)
+      ) {
+        applyLinePaint(line, route, old.hasSpans, density)
       }
     }
     delta.ranked?.forEachIndexed { index, route ->
@@ -430,6 +430,29 @@ class HybridMapSurface @JvmOverloads constructor(
       routeHandles[route.id]?.let { if (it.zIndex != order) it.zIndex = order }
     }
   }
+
+  /**
+   * Color spans or dashes, then the route color. A route with spans ignores `dashPattern`, which only a
+   * caller bypassing the wrapper can set together with spans.
+   */
+  private fun applyLinePaint(line: Polyline, route: MapRoute, hadSpans: Boolean, density: Float) {
+    val color = routeColor(route)
+    val spans = route.spans
+    if (!spans.isNullOrEmpty()) {
+      line.pattern = null
+      val runs = colorRuns(DoubleArray(spans.size) { spans[it].from }, route.coordinates.size)
+      line.spans = runs.map { run ->
+        val runColor = if (run.color < 0) color else parseHexColor(spans[run.color].strokeColor) ?: color
+        StyleSpan(runColor, run.end - run.start)
+      }
+    } else {
+      if (hadSpans) line.spans = emptyList()
+      line.pattern = route.dashPattern?.let { dashPattern(it, density) }
+    }
+    line.color = color
+  }
+
+  private val MapRoute.hasSpans: Boolean get() = !spans.isNullOrEmpty()
 
   private fun routeWidth(route: MapRoute, density: Float): Float =
     ((route.strokeWidth ?: 4.0) * density).coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat()

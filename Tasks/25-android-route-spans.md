@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented with fractional `StyleSpan` segments. Gradle build, `RouteSpansTest`, and the device check of fractional cuts (step 4) not run.
 
 ## Objective
 
