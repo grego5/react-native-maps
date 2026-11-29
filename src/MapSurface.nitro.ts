@@ -18,6 +18,8 @@ export interface MapMarker {
   image?: MarkerImage;
   /** Registered image asset swapped onto this native marker while hovered during a drag. */
   hoverImage?: MarkerImage;
+  /** The `hoverImage` point placed on the coordinate while hovered, as fractions of the image size. Defaults to `anchor`. */
+  hoverAnchor?: MapPoint;
   /** The image point placed on the coordinate, as fractions of the image size. Defaults to `{ x: 0.5, y: 1 }`. */
   anchor?: MapPoint;
   /** Markers draw from low to high; input order breaks ties. Defaults to 0. Markers always draw above routes. */
@@ -42,6 +44,8 @@ export interface DragPreview {
   image?: MarkerImage;
   /** Default registered image asset swapped onto a hovered drop-target marker when it does not set its own `hoverImage`. */
   hoverImage?: MarkerImage;
+  /** Anchor used with the fallback `hoverImage` when the hovered marker does not set its own `hoverAnchor`. */
+  hoverAnchor?: MapPoint;
   /** The image point placed on the lifted point, as fractions of the image size. Defaults to `{ x: 0.5, y: 1 }`. */
   anchor?: MapPoint;
   /** Offset from the finger in display points. Defaults to `{ x: 0, y: -32 }`. */

@@ -210,6 +210,7 @@ function preparePreview(preview: DragPreview): NativeDragPreview {
   const image = prepareImage(preview.image);
   const hoverImage = prepareImage(preview.hoverImage);
   validateAnchor(preview.anchor);
+  validateAnchor(preview.hoverAnchor);
   const offset = preview.offset;
   if (offset && !(Number.isFinite(offset.x) && Number.isFinite(offset.y))) {
     throw new Error('Drag preview offset must be finite');
@@ -232,6 +233,7 @@ function prepareMarkers(markers: MapMarker[]): NativeMapMarker[] {
     ids.add(marker.id);
     validateCoordinate(marker.coordinate);
     validateAnchor(marker.anchor);
+    validateAnchor(marker.hoverAnchor);
     if (marker.zIndex !== undefined && !Number.isFinite(marker.zIndex)) {
       throw new Error('Marker zIndex must be finite');
     }

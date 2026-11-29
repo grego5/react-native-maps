@@ -14,6 +14,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     var hoverIconRequest: IconRequest?
     var hoverIcon: UIImage?
     var anchor = CGPoint(x: 0.5, y: 1)
+    var hoverAnchor: CGPoint?
     var rank = 0
   }
 
@@ -52,6 +53,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   private var calloutOpenedAt: CFTimeInterval = 0
   private var hoveredMarkerIds = Set<String>()
   private var hoverFallbackImage: UIImage?
+  private var hoverFallbackAnchor: CGPoint?
   private var applyingMarkers = false
   var needsMapTapRecognizer: Bool { true }
   var onCamera: ((MapCameraPhase) -> Void)?
@@ -70,6 +72,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       for id in markers.keys.filter({ !ids.contains($0) }) {
         if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
           hoverFallbackImage = nil
+          hoverFallbackAnchor = nil
         }
         if openCalloutMarkerId == id { notifyCalloutClosed(id) }
         if let removed = markers.removeValue(forKey: id) { map.removeAnnotation(removed) }
@@ -85,9 +88,14 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
         }
         if marker.title != spec.title { marker.title = spec.title }
         if marker.subtitle != spec.description { marker.subtitle = spec.description }
-        if marker.anchor != spec.anchorPoint || marker.rank != rank {
-          marker.anchor = spec.anchorPoint
-          marker.rank = rank
+        let anchorChanged = marker.anchor != spec.anchorPoint
+        let hoverAnchor = spec.hoverAnchorPoint
+        let hoverAnchorChanged = marker.hoverAnchor != hoverAnchor
+        let rankChanged = marker.rank != rank
+        if anchorChanged { marker.anchor = spec.anchorPoint }
+        if hoverAnchorChanged { marker.hoverAnchor = hoverAnchor }
+        if rankChanged { marker.rank = rank }
+        if anchorChanged || rankChanged || (hoverAnchorChanged && hoveredMarkerIds.contains(spec.id)) {
           if let view = map.view(for: marker) { configure(view, for: marker) }
         }
         updateMarkerIcon(marker, source: spec.image)
@@ -99,6 +107,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
         marker.title = spec.title
         marker.subtitle = spec.description
         marker.anchor = spec.anchorPoint
+        marker.hoverAnchor = spec.hoverAnchorPoint
         marker.rank = rank
         markers[spec.id] = marker
         map.addAnnotation(marker)
@@ -147,14 +156,26 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   }
 
   private func configure(_ view: MKAnnotationView, for marker: Annotation) {
-    let hoverSwap = hoveredMarkerIds.contains(marker.id) ? (marker.hoverIcon ?? hoverFallbackImage) : nil
-    let icon = hoverSwap ?? marker.icon ?? defaultIcon
-    let anchor = marker.anchor
+    let hovered = hoveredMarkerIds.contains(marker.id)
+    let ownHover = hovered ? marker.hoverIcon : nil
+    let fallbackHover = (hovered && ownHover == nil) ? hoverFallbackImage : nil
+    let icon = ownHover ?? fallbackHover ?? marker.icon ?? defaultIcon
+    let anchor: CGPoint
+    if ownHover != nil {
+      anchor = marker.hoverAnchor ?? marker.anchor
+    } else if fallbackHover != nil {
+      anchor = marker.hoverAnchor ?? hoverFallbackAnchor ?? marker.anchor
+    } else {
+      anchor = marker.anchor
+    }
     let size = icon?.size ?? .zero
     view.image = icon
     // Places the anchor point of the image on the coordinate.
     view.centerOffset = CGPoint(x: (0.5 - anchor.x) * size.width, y: (0.5 - anchor.y) * size.height)
-    view.zPriority = MKAnnotationViewZPriority(rawValue: Float(marker.rank))
+    let count = max(1, markers.count)
+    let fraction = count > 1 ? Float(marker.rank) / Float(count - 1) : 0
+    let priority: Float = hovered ? (900 + fraction * 100) : (fraction * 899)
+    view.zPriority = MKAnnotationViewZPriority(rawValue: priority)
     view.canShowCallout = true
     view.isHidden = false
   }
@@ -241,13 +262,15 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     (markers[id]?.icon ?? defaultIcon)?.size
   }
 
-  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?) {
+  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?, fallbackAnchor: CGPoint?) {
     let nextFallback = ids.isEmpty ? nil : fallbackImage
-    let fallbackChanged = hoverFallbackImage !== nextFallback
+    let nextFallbackAnchor = ids.isEmpty ? nil : fallbackAnchor
+    let fallbackChanged = hoverFallbackImage !== nextFallback || hoverFallbackAnchor != nextFallbackAnchor
     if hoveredMarkerIds == ids && !fallbackChanged { return }
     let previousIds = hoveredMarkerIds
     hoveredMarkerIds = ids
     hoverFallbackImage = nextFallback
+    hoverFallbackAnchor = nextFallbackAnchor
     for id in previousIds where !ids.contains(id) {
       if let marker = markers[id], let view = map.view(for: marker) {
         configure(view, for: marker)
@@ -290,6 +313,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     markerOrder.removeAll()
     hoveredMarkerIds.removeAll()
     hoverFallbackImage = nil
+    hoverFallbackAnchor = nil
     openCalloutMarkerId = nil
     calloutOpenedAt = 0
     lines.removeAll()

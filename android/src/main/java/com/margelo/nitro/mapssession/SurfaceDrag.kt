@@ -29,7 +29,7 @@ internal class SurfaceDrag(
   private val hideRoute: (String) -> Unit,
   private val restoreRoute: (String) -> Unit,
   private val baseMarkerBitmap: (String) -> Bitmap?,
-  private val setHoverTargets: (Set<String>, Bitmap?) -> Unit,
+  private val setHoverTargets: (Set<String>, Bitmap?, MapPoint?) -> Unit,
   private val emitTap: (MapTap) -> Unit,
 ) {
   var onDrag: ((MapDragEvent) -> Unit)? = null
@@ -543,7 +543,7 @@ internal class SurfaceDrag(
     active = null
     if (drag.hoveredMarkerIds.isNotEmpty()) {
       drag.hoveredMarkerIds = emptySet()
-      setHoverTargets(emptySet(), null)
+      setHoverTargets(emptySet(), null, null)
     }
     drag.cord?.let { cord ->
       PeelDragBridge.destroy(cord.session)
@@ -617,7 +617,7 @@ internal class SurfaceDrag(
         entry.bitmap = bitmap
         if (isActivePin) host.invalidate()
         if (isActiveHover) {
-          drag?.hoveredMarkerIds?.takeIf { it.isNotEmpty() }?.let { setHoverTargets(it, bitmap) }
+          drag?.hoveredMarkerIds?.takeIf { it.isNotEmpty() }?.let { setHoverTargets(it, bitmap, drag.preview?.hoverAnchor) }
         }
       }
     }
@@ -695,7 +695,7 @@ internal class SurfaceDrag(
     if (!sameHoverSet) {
       val nextIds = if (match.markerIds.isEmpty()) emptySet() else HashSet(match.markerIds)
       drag.hoveredMarkerIds = nextIds
-      setHoverTargets(nextIds, drag.hoverImage?.bitmap)
+      setHoverTargets(nextIds, drag.hoverImage?.bitmap, drag.preview?.hoverAnchor)
     }
     if (match.markerIds != drag.publishedHoverMarkerIds) {
       if (dispatch(drag, MapDragPhase.HOVER, match, coordinate)) {

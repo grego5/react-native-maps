@@ -50,6 +50,8 @@ namespace margelo::nitro::mapssession {
       jni::local_ref<JMarkerImage> image = this->getFieldValue(fieldImage);
       static const auto fieldHoverImage = clazz->getField<JMarkerImage>("hoverImage");
       jni::local_ref<JMarkerImage> hoverImage = this->getFieldValue(fieldHoverImage);
+      static const auto fieldHoverAnchor = clazz->getField<JMapPoint>("hoverAnchor");
+      jni::local_ref<JMapPoint> hoverAnchor = this->getFieldValue(fieldHoverAnchor);
       static const auto fieldAnchor = clazz->getField<JMapPoint>("anchor");
       jni::local_ref<JMapPoint> anchor = this->getFieldValue(fieldAnchor);
       static const auto fieldZIndex = clazz->getField<jni::JDouble>("zIndex");
@@ -63,6 +65,7 @@ namespace margelo::nitro::mapssession {
         description != nullptr ? std::make_optional(description->toStdString()) : std::nullopt,
         image != nullptr ? std::make_optional(image->toCpp()) : std::nullopt,
         hoverImage != nullptr ? std::make_optional(hoverImage->toCpp()) : std::nullopt,
+        hoverAnchor != nullptr ? std::make_optional(hoverAnchor->toCpp()) : std::nullopt,
         anchor != nullptr ? std::make_optional(anchor->toCpp()) : std::nullopt,
         zIndex != nullptr ? std::make_optional(zIndex->value()) : std::nullopt,
         dropTarget != nullptr ? std::make_optional(static_cast<bool>(dropTarget->value())) : std::nullopt
@@ -75,7 +78,7 @@ namespace margelo::nitro::mapssession {
      */
     [[maybe_unused]]
     static jni::local_ref<JMapMarker::javaobject> fromCpp(const MapMarker& value) {
-      using JSignature = JMapMarker(jni::alias_ref<jni::JString>, jni::alias_ref<JCoordinate>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMapPoint>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JBoolean>);
+      using JSignature = JMapMarker(jni::alias_ref<jni::JString>, jni::alias_ref<JCoordinate>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JString>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMarkerImage>, jni::alias_ref<JMapPoint>, jni::alias_ref<JMapPoint>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JBoolean>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -86,6 +89,7 @@ namespace margelo::nitro::mapssession {
         value.description.has_value() ? jni::make_jstring(value.description.value()) : nullptr,
         value.image.has_value() ? JMarkerImage::fromCpp(value.image.value()) : nullptr,
         value.hoverImage.has_value() ? JMarkerImage::fromCpp(value.hoverImage.value()) : nullptr,
+        value.hoverAnchor.has_value() ? JMapPoint::fromCpp(value.hoverAnchor.value()) : nullptr,
         value.anchor.has_value() ? JMapPoint::fromCpp(value.anchor.value()) : nullptr,
         value.zIndex.has_value() ? jni::JDouble::valueOf(value.zIndex.value()) : nullptr,
         value.dropTarget.has_value() ? jni::JBoolean::valueOf(value.dropTarget.value()) : nullptr

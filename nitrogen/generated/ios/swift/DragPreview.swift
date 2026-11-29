@@ -18,7 +18,7 @@ public extension DragPreview {
   /**
    * Create a new instance of `DragPreview`.
    */
-  init(style: DragPreviewStyle?, strokeColor: String?, strokeWidth: Double?, dashPattern: [Double]?, image: MarkerImage?, hoverImage: MarkerImage?, anchor: MapPoint?, offset: MapPoint?) {
+  init(style: DragPreviewStyle?, strokeColor: String?, strokeWidth: Double?, dashPattern: [Double]?, image: MarkerImage?, hoverImage: MarkerImage?, hoverAnchor: MapPoint?, anchor: MapPoint?, offset: MapPoint?) {
     self.init({ () -> bridge.std__optional_DragPreviewStyle_ in
       if let __unwrappedValue = style {
         return bridge.create_std__optional_DragPreviewStyle_(__unwrappedValue)
@@ -58,6 +58,12 @@ public extension DragPreview {
     }(), { () -> bridge.std__optional_MarkerImage_ in
       if let __unwrappedValue = hoverImage {
         return bridge.create_std__optional_MarkerImage_(__unwrappedValue)
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_MapPoint_ in
+      if let __unwrappedValue = hoverAnchor {
+        return bridge.create_std__optional_MapPoint_(__unwrappedValue)
       } else {
         return .init()
       }
@@ -125,6 +131,11 @@ public extension DragPreview {
   @inline(__always)
   var hoverImage: MarkerImage? {
     return self.__hoverImage.value
+  }
+  
+  @inline(__always)
+  var hoverAnchor: MapPoint? {
+    return self.__hoverAnchor.value
   }
   
   @inline(__always)

@@ -492,7 +492,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     pendingDraw = nil
     if !drag.hoveredMarkerIds.isEmpty {
       drag.hoveredMarkerIds.removeAll()
-      presenter?.setHoverTargets([], fallbackImage: nil)
+      presenter?.setHoverTargets([], fallbackImage: nil, fallbackAnchor: nil)
     }
     if drag.cord != nil, let route = drag.route { presenter?.restoreDraggedRoute(route.id) }
     let restore = restoreCameraGestures
@@ -536,7 +536,11 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
           self.displayPin(for: drag)
         }
         if drag.hoverImage === entry, !drag.hoveredMarkerIds.isEmpty {
-          self.presenter?.setHoverTargets(drag.hoveredMarkerIds, fallbackImage: image)
+          self.presenter?.setHoverTargets(
+            drag.hoveredMarkerIds,
+            fallbackImage: image,
+            fallbackAnchor: drag.preview?.hoverAnchorPoint
+          )
         }
       }
     }
@@ -550,6 +554,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
         a.strokeColor == b.strokeColor && a.strokeWidth == b.strokeWidth && a.dashPattern == b.dashPattern &&
         a.offset?.x == b.offset?.x && a.offset?.y == b.offset?.y &&
         a.anchor?.x == b.anchor?.x && a.anchor?.y == b.anchor?.y &&
+        a.hoverAnchor?.x == b.hoverAnchor?.x && a.hoverAnchor?.y == b.hoverAnchor?.y &&
         a.image.map(MarkerImages.Key.init) == b.image.map(MarkerImages.Key.init) &&
         a.hoverImage.map(MarkerImages.Key.init) == b.hoverImage.map(MarkerImages.Key.init)
     default: return false
@@ -740,7 +745,11 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     if !sameHoverSet {
       let nextIds = Set(match.markerIds)
       drag.hoveredMarkerIds = nextIds
-      presenter.setHoverTargets(nextIds, fallbackImage: drag.hoverImage?.bitmap)
+      presenter.setHoverTargets(
+        nextIds,
+        fallbackImage: drag.hoverImage?.bitmap,
+        fallbackAnchor: drag.preview?.hoverAnchorPoint
+      )
     }
     if match.markerIds != drag.publishedHoverMarkerIds {
       drag.publishedHoverMarkerIds = match.markerIds

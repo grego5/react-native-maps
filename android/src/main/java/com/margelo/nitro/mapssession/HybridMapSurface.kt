@@ -64,6 +64,10 @@ class HybridMapSurface @JvmOverloads constructor(
     val handle: Marker,
     var position: LatLng,
     var anchor: MapPoint,
+    var hoverAnchor: MapPoint? = null,
+    var appliedAnchor: MapPoint = anchor,
+    var appliedBitmap: Bitmap? = null,
+    var rank: Int = 0,
     var iconRequest: IconRequest? = null,
     var bitmap: Bitmap? = null,
     var hoverIconRequest: IconRequest? = null,
@@ -72,6 +76,7 @@ class HybridMapSurface @JvmOverloads constructor(
   private val markerRecords = mutableMapOf<String, MarkerRecord>()
   private var hoveredMarkerIds = HashSet<String>()
   private var hoverFallbackBitmap: Bitmap? = null
+  private var hoverFallbackAnchor: MapPoint? = null
   private var openCalloutMarkerId: String? = null
   private var applyingMarkers = false
   private var iconRefreshScheduled = false
@@ -270,6 +275,7 @@ class HybridMapSurface @JvmOverloads constructor(
     markerRecords.clear()
     hoveredMarkerIds.clear()
     hoverFallbackBitmap = null
+    hoverFallbackAnchor = null
     openCalloutMarkerId = null
     routeHandles.clear()
     appliedRoutes = emptyMap()
@@ -326,6 +332,7 @@ class HybridMapSurface @JvmOverloads constructor(
         if (id in markerIds) false else {
           if (hoveredMarkerIds.remove(id) && hoveredMarkerIds.isEmpty()) {
             hoverFallbackBitmap = null
+            hoverFallbackAnchor = null
           }
           if (openCalloutMarkerId == id) notifyCalloutClosed(id)
           record.handle.remove()
@@ -346,7 +353,7 @@ class HybridMapSurface @JvmOverloads constructor(
         )?.let { handle ->
           handle.tag = marker.id
           handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-          MarkerRecord(handle, position, anchor).also { markerRecords[marker.id] = it }
+          MarkerRecord(handle, position, anchor, marker.hoverAnchor, rank = rank).also { markerRecords[marker.id] = it }
         } ?: continue
         val native = record.handle
         if (record.position != position) {
@@ -355,11 +362,16 @@ class HybridMapSurface @JvmOverloads constructor(
         }
         if (native.title != marker.title) native.title = marker.title
         if (native.snippet != marker.description) native.snippet = marker.description
-        if (record.anchor != anchor) {
-          record.anchor = anchor
-          native.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
+        val anchorChanged = record.anchor != anchor
+        val hoverAnchorChanged = record.hoverAnchor != marker.hoverAnchor
+        if (anchorChanged) record.anchor = anchor
+        if (hoverAnchorChanged) record.hoverAnchor = marker.hoverAnchor
+        record.rank = rank
+        val targetZ = if (marker.id in hoveredMarkerIds) HOVER_Z_OFFSET + rank else rank.toFloat()
+        if (native.zIndex != targetZ) native.zIndex = targetZ
+        if (anchorChanged || (hoverAnchorChanged && marker.id in hoveredMarkerIds)) {
+          applyMarkerIcon(marker.id, record)
         }
-        if (native.zIndex != rank.toFloat()) native.zIndex = rank.toFloat()
         updateMarkerIcon(context, marker.id, record, marker.image)
         updateMarkerHoverIcon(context, marker.id, record, marker.hoverImage)
       }
@@ -456,14 +468,16 @@ class HybridMapSurface @JvmOverloads constructor(
     host?.removeCallbacks(iconRefreshTask)
   }
 
-  private fun setHoverTargets(ids: Set<String>, fallbackBitmap: Bitmap?) {
+  private fun setHoverTargets(ids: Set<String>, fallbackBitmap: Bitmap?, fallbackAnchor: MapPoint?) {
     val nextFallback = if (ids.isNotEmpty()) fallbackBitmap else null
-    val fallbackChanged = hoverFallbackBitmap !== nextFallback
+    val nextFallbackAnchor = if (ids.isNotEmpty()) fallbackAnchor else null
+    val fallbackChanged = hoverFallbackBitmap !== nextFallback || hoverFallbackAnchor != nextFallbackAnchor
     if (hoveredMarkerIds == ids && !fallbackChanged) return
     val previousIds = hoveredMarkerIds
     val nextIds = if (ids.isEmpty()) HashSet() else HashSet(ids)
     hoveredMarkerIds = nextIds
     hoverFallbackBitmap = nextFallback
+    hoverFallbackAnchor = nextFallbackAnchor
     for (id in previousIds) {
       if (id !in nextIds) {
         markerRecords[id]?.let { applyMarkerIcon(id, it) }
@@ -477,9 +491,25 @@ class HybridMapSurface @JvmOverloads constructor(
   }
 
   private fun applyMarkerIcon(id: String, record: MarkerRecord) {
-    val hoverBitmap = if (id in hoveredMarkerIds) record.hoverBitmap ?: hoverFallbackBitmap else null
-    val iconBitmap = hoverBitmap ?: record.bitmap
-    record.handle.setIcon(iconBitmap?.let(BitmapDescriptorFactory::fromBitmap))
+    val hovered = id in hoveredMarkerIds
+    val ownHover = if (hovered) record.hoverBitmap else null
+    val fallbackHover = if (hovered && ownHover == null) hoverFallbackBitmap else null
+    val iconBitmap = ownHover ?: fallbackHover ?: record.bitmap
+    val nextAnchor = when {
+      ownHover != null -> record.hoverAnchor ?: record.anchor
+      fallbackHover != null -> record.hoverAnchor ?: hoverFallbackAnchor ?: record.anchor
+      else -> record.anchor
+    }
+    if (record.appliedBitmap !== iconBitmap) {
+      record.appliedBitmap = iconBitmap
+      record.handle.setIcon(iconBitmap?.let(BitmapDescriptorFactory::fromBitmap))
+    }
+    if (record.appliedAnchor != nextAnchor) {
+      record.appliedAnchor = nextAnchor
+      record.handle.setAnchor(nextAnchor.x.toFloat(), nextAnchor.y.toFloat())
+    }
+    val targetZ = if (hovered) HOVER_Z_OFFSET + record.rank else record.rank.toFloat()
+    if (record.handle.zIndex != targetZ) record.handle.zIndex = targetZ
   }
 
   private fun hideRoute(id: String) {
@@ -832,6 +862,7 @@ class HybridMapSurface @JvmOverloads constructor(
   private fun GoogleMap.camera() = cameraPosition.let { MapCamera(it.target.toCoordinate(), it.zoom.toDouble()) }
 
   private companion object {
+    const val HOVER_Z_OFFSET = 1_000_000f
     val snapshotWriter = Executors.newSingleThreadExecutor()
     val DEFAULT_ANCHOR = MapPoint(0.5, 1.0)
   }

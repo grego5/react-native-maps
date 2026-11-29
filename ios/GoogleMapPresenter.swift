@@ -9,8 +9,13 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     let key: MarkerImages.Key
     init(_ key: MarkerImages.Key) { self.key = key }
   }
+  private static let hoverZOffset: Int32 = 1_000_000
+
   private final class MarkerState {
     var baseAnchor = CGPoint(x: 0.5, y: 1)
+    var hoverAnchor: CGPoint?
+    var appliedAnchor = CGPoint(x: 0.5, y: 1)
+    var rank: Int32 = 0
     var hoverIconRequest: IconRequest?
     var hoverBitmap: UIImage?
   }
@@ -19,6 +24,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   private var markerStates = [String: MarkerState]()
   private var hoveredMarkerIds = Set<String>()
   private var hoverFallbackImage: UIImage?
+  private var hoverFallbackAnchor: CGPoint?
   private var openCalloutMarkerId: String?
   private let defaultPinImage = GMSMarker.markerImage(with: nil)
   private var lines = [String: GMSPolyline]()
@@ -54,6 +60,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
         markerStates.removeValue(forKey: id)
         if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
           hoverFallbackImage = nil
+          hoverFallbackAnchor = nil
         }
         if openCalloutMarkerId == id { notifyCalloutClosed(id) }
         markers.removeValue(forKey: id)?.map = nil
@@ -74,15 +81,23 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
       if marker.title != spec.title { marker.title = spec.title }
       if marker.snippet != spec.description { marker.snippet = spec.description }
       let anchor = spec.anchorPoint
-      if state.baseAnchor != anchor || marker.groundAnchor != anchor {
-        state.baseAnchor = anchor
-        marker.groundAnchor = anchor
-      }
-      if marker.zIndex != Int32(rank) { marker.zIndex = Int32(rank) }
+      let hoverAnchor = spec.hoverAnchorPoint
+      let anchorChanged = state.baseAnchor != anchor
+      let hoverAnchorChanged = state.hoverAnchor != hoverAnchor
+      if anchorChanged { state.baseAnchor = anchor }
+      if hoverAnchorChanged { state.hoverAnchor = hoverAnchor }
+      let rankZ = Int32(rank)
+      state.rank = rankZ
+      let targetZ = hoveredMarkerIds.contains(spec.id) ? Self.hoverZOffset + rankZ : rankZ
+      if marker.zIndex != targetZ { marker.zIndex = targetZ }
       if isNew {
         marker.userData = spec.id
+        marker.groundAnchor = anchor
+        state.appliedAnchor = anchor
         marker.map = map
         markers[spec.id] = marker
+      } else if anchorChanged || (hoverAnchorChanged && hoveredMarkerIds.contains(spec.id)) {
+        applyMarkerIcon(spec.id)
       }
       updateMarkerIcon(spec.id, source: spec.image)
       updateMarkerHoverIcon(spec.id, state: state, source: spec.hoverImage)
@@ -145,13 +160,15 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     (markerBitmaps[id] ?? defaultPinImage).size
   }
 
-  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?) {
+  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?, fallbackAnchor: CGPoint?) {
     let nextFallback = ids.isEmpty ? nil : fallbackImage
-    let fallbackChanged = hoverFallbackImage !== nextFallback
+    let nextFallbackAnchor = ids.isEmpty ? nil : fallbackAnchor
+    let fallbackChanged = hoverFallbackImage !== nextFallback || hoverFallbackAnchor != nextFallbackAnchor
     if hoveredMarkerIds == ids && !fallbackChanged { return }
     let previousIds = hoveredMarkerIds
     hoveredMarkerIds = ids
     hoverFallbackImage = nextFallback
+    hoverFallbackAnchor = nextFallbackAnchor
     for id in previousIds where !ids.contains(id) {
       applyMarkerIcon(id)
     }
@@ -162,8 +179,28 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
 
   private func applyMarkerIcon(_ id: String) {
     guard let marker = markers[id] else { return }
-    let hoverSwap = hoveredMarkerIds.contains(id) ? (markerStates[id]?.hoverBitmap ?? hoverFallbackImage) : nil
-    marker.icon = hoverSwap ?? markerBitmaps[id]
+    let state = markerStates[id]
+    let hovered = hoveredMarkerIds.contains(id)
+    let ownHover = hovered ? state?.hoverBitmap : nil
+    let fallbackHover = (hovered && ownHover == nil) ? hoverFallbackImage : nil
+    let baseAnchor = state?.baseAnchor ?? CGPoint(x: 0.5, y: 1)
+    let nextAnchor: CGPoint
+    if ownHover != nil {
+      nextAnchor = state?.hoverAnchor ?? baseAnchor
+    } else if fallbackHover != nil {
+      nextAnchor = state?.hoverAnchor ?? hoverFallbackAnchor ?? baseAnchor
+    } else {
+      nextAnchor = baseAnchor
+    }
+    marker.icon = ownHover ?? fallbackHover ?? markerBitmaps[id]
+    if state?.appliedAnchor != nextAnchor || marker.groundAnchor != nextAnchor {
+      state?.appliedAnchor = nextAnchor
+      marker.groundAnchor = nextAnchor
+    }
+    if let rank = state?.rank {
+      let targetZ = hovered ? Self.hoverZOffset + rank : rank
+      if marker.zIndex != targetZ { marker.zIndex = targetZ }
+    }
   }
 
   /// GMSPolyline dashes are geographic lengths, so they are converted at the camera's current
@@ -221,6 +258,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     markerStates.removeAll()
     hoveredMarkerIds.removeAll()
     hoverFallbackImage = nil
+    hoverFallbackAnchor = nil
     openCalloutMarkerId = nil
     lines.removeAll()
     routeSpecsById.removeAll()

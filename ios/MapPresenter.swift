@@ -23,8 +23,8 @@ protocol MapPresenter: AnyObject {
   func restoreDraggedRoute(_ id: String)
   /// Base icon size in display points for drop-target hit testing.
   func markerIconSize(for id: String) -> CGSize?
-  /// Sets the currently hovered markers and the active drag's fallback `hoverImage` (empty clears hover).
-  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?)
+  /// Sets the currently hovered markers and the active drag's fallback `hoverImage` / `hoverAnchor` (empty clears hover).
+  func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?, fallbackAnchor: CGPoint?)
   var onMarkerImageLoaded: (() -> Void)? { get set }
 
   func apply(_ options: MapOptions?)
@@ -126,6 +126,16 @@ extension MapMarker {
   var anchorPoint: CGPoint {
     guard let anchor else { return CGPoint(x: 0.5, y: 1) }
     return CGPoint(x: anchor.x, y: anchor.y)
+  }
+
+  var hoverAnchorPoint: CGPoint? {
+    hoverAnchor.map { CGPoint(x: $0.x, y: $0.y) }
+  }
+}
+
+extension DragPreview {
+  var hoverAnchorPoint: CGPoint? {
+    hoverAnchor.map { CGPoint(x: $0.x, y: $0.y) }
   }
 }
 
