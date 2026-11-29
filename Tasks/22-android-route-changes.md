@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented; Gradle build and `RouteStoreTest` not run.
 
 ## Objective
 

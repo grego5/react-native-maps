@@ -305,62 +305,44 @@ internal class SurfaceDrag(
     }
   }
 
-  fun commitFeatures(
-    markers: List<MapMarker>? = null,
-    routes: Map<String, MapRoute>? = null,
-    geometryChanged: Boolean = false,
-    radiusChanged: Boolean = false,
-  ) {
-    if (markers != null) {
-      this.markers = markers
-      val byId = HashMap<String, MapMarker>(markers.size)
-      for (marker in markers) byId.putIfAbsent(marker.id, marker)
-      markersById = byId
-    }
-
-    if (routes != null) {
-      this.routes = routes
-      val previousImages = routePreviewImages
-      val nextImages = HashSet<MarkerImage>()
-      for (route in routes.values) {
-        route.drag?.preview?.image?.let(nextImages::add)
-        route.drag?.preview?.hoverImage?.let(nextImages::add)
-      }
-      routePreviewImages = nextImages
-      var removed = false
-      for (image in previousImages) {
-        if (releaseUnusedPreviewImage(image)) removed = true
-      }
-      val added = routePreviewImages.filterNot(previewImages::containsKey)
-      if (removed || added.isNotEmpty()) retryFailedPreviewImages()
-      added.forEach(::preparePreviewImage)
-      restingCover?.let { cover ->
-        val updated = routes[cover.route.id]
-        if (updated == null || !cover.route.coordinates.contentEquals(updated.coordinates)) clearRestingCover()
-      }
-    }
+  fun commitFeatures(markers: List<MapMarker>) {
+    this.markers = markers
+    val byId = HashMap<String, MapMarker>(markers.size)
+    for (marker in markers) byId.putIfAbsent(marker.id, marker)
+    markersById = byId
 
     val drag = active ?: return
     val route = drag.route
-    if (route != null) {
-      val updated = this.routes[route.id]
-      if (updated == null || !route.coordinates.contentEquals(updated.coordinates) ||
-        route.strokeColor != updated.strokeColor || route.strokeWidth != updated.strokeWidth ||
-        route.zIndex != updated.zIndex || !route.dashPattern.contentEquals(updated.dashPattern) ||
-        route.drag?.preview != updated.drag?.preview ||
-        !route.drag?.anchorMarkerIds.contentEquals(updated.drag?.anchorMarkerIds) ||
-        resolveAnchors(updated) != drag.anchors
-      ) {
-        cancel()
-        return
-      }
+    // Route changes cancel in `commitRoutes`; a marker-anchored drag cancels when an anchor moves.
+    if (route != null && resolveAnchors(route) != drag.anchors) {
+      cancel()
+      return
     }
+    drag.dropCandidates = null
+    updateHover(drag)
+  }
 
-    val invalidateCandidates = markers != null || geometryChanged
-    if (invalidateCandidates) drag.dropCandidates = null
-    if (invalidateCandidates || radiusChanged) {
-      updateHover(drag)
+  /** [routes] is every route in input order after [delta]. */
+  fun commitRoutes(delta: RouteDelta, routes: Collection<MapRoute>) {
+    val byId = LinkedHashMap<String, MapRoute>(routes.size)
+    for (route in routes) byId[route.id] = route
+    this.routes = byId
+    val previousImages = routePreviewImages
+    val nextImages = HashSet<MarkerImage>()
+    for (route in routes) {
+      route.drag?.preview?.image?.let(nextImages::add)
+      route.drag?.preview?.hoverImage?.let(nextImages::add)
     }
+    routePreviewImages = nextImages
+    var removed = false
+    for (image in previousImages) {
+      if (releaseUnusedPreviewImage(image)) removed = true
+    }
+    val added = routePreviewImages.filterNot(previewImages::containsKey)
+    if (removed || added.isNotEmpty()) retryFailedPreviewImages()
+    added.forEach(::preparePreviewImage)
+    restingCover?.let { if (delta.touches(it.route.id)) clearRestingCover() }
+    active?.route?.let { if (delta.touches(it.id)) cancel() }
   }
 
   fun geometryChanged(viewportChanged: Boolean = false, projection: Projection? = null) {
@@ -708,7 +690,7 @@ internal class SurfaceDrag(
     val preview = route.drag?.preview ?: return null
     val color = parseHexColor(route.strokeColor) ?: DEFAULT_COLOR
     if (preview.style != DragPreviewStyle.PEEL || !flatNorthUp() ||
-      route.dashPattern != null || Color.alpha(color) != 255
+      route.dashPattern != null || !route.spans.isNullOrEmpty() || Color.alpha(color) != 255
     ) return null
     val xy = FloatArray(route.coordinates.size * 2)
     for (index in route.coordinates.indices) {

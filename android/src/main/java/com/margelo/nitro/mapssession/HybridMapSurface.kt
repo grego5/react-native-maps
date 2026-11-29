@@ -53,7 +53,11 @@ class HybridMapSurface @JvmOverloads constructor(
   private var signalledRendered = false
   private var optionsDirty = true
   private var markersDirty = true
-  private var routesDirty = true
+  private val routeStore = RouteStore()
+  /** Set when the live map needs every stored route, after it is created. */
+  private var routesNeedFull = true
+  /** The wrapper sends a full route change on each new ref; readiness waits for it. */
+  private var routesReceived = false
   private var hasFeatures = false
   private var cameraMoving = false
   /** The `initialFit` read at map creation, until the first nonempty layout applies it. */
@@ -86,18 +90,12 @@ class HybridMapSurface @JvmOverloads constructor(
     host?.drag?.geometryChanged(viewportChanged = false)
   }
   private val routeHandles = mutableMapOf<String, Polyline>()
-  private var appliedRoutes: Map<String, MapRoute> = emptyMap()
   private val snapshots = mutableSetOf<Promise<String>>()
 
   override var markers: Array<MapMarker> = emptyArray()
     set(value) {
       field = value
       markersDirty = true
-    }
-  override var routes: Array<MapRoute> = emptyArray()
-    set(value) {
-      field = value
-      routesDirty = true
     }
   override var provider: MapProvider = MapProvider.GOOGLE
   override var options: MapOptions? = null
@@ -278,8 +276,9 @@ class HybridMapSurface @JvmOverloads constructor(
     hoverFallbackAnchor = null
     openCalloutMarkerId = null
     routeHandles.clear()
-    appliedRoutes = emptyMap()
-    host?.drag?.commitFeatures(markers = emptyList(), routes = appliedRoutes)
+    routesNeedFull = true
+    host?.drag?.commitFeatures(markers = emptyList())
+    host?.drag?.commitRoutes(RouteDelta(removed = routeStore.ids.toList()), emptyList())
   }
 
   private fun applyFeatures(radiusChanged: Boolean = false) {
@@ -287,22 +286,39 @@ class HybridMapSurface @JvmOverloads constructor(
     val context = checkNotNull(reactContext)
     applyOptions(liveMap)
     val hadMarkersChange = markersDirty
-    val hadRoutesChange = routesDirty
     applyMarkers(liveMap, context)
-    applyRoutes(liveMap, context)
-    if (hadMarkersChange || hadRoutesChange) {
-      if (hadMarkersChange) cancelScheduledIconRefresh()
-      host?.drag?.commitFeatures(
-        markers = if (hadMarkersChange) markers.asList() else null,
-        routes = if (hadRoutesChange) appliedRoutes else null,
-        geometryChanged = hadMarkersChange,
-        radiusChanged = radiusChanged,
-      )
+    if (routesNeedFull) {
+      routesNeedFull = false
+      val delta = routeStore.full()
+      applyRouteDelta(liveMap, context, delta)
+      host?.drag?.commitRoutes(delta, routeStore.routes)
+    }
+    if (hadMarkersChange) {
+      cancelScheduledIconRefresh()
+      host?.drag?.commitFeatures(markers = markers.asList())
     } else if (radiusChanged) {
       host?.drag?.dropRadiusChanged()
     }
-    hasFeatures = true
+    if (routesReceived) hasFeatures = true
     signalReady()
+  }
+
+  override fun applyRouteChanges(changes: RouteChanges) {
+    main.post { receiveRouteChanges(changes) }
+  }
+
+  private fun receiveRouteChanges(changes: RouteChanges) {
+    if (dropped) return
+    val delta = routeStore.apply(changes)
+    val liveMap = map
+    if (attached && liveMap != null && !routesNeedFull) {
+      applyRouteDelta(liveMap, checkNotNull(reactContext), delta)
+      host?.drag?.commitRoutes(delta, routeStore.routes)
+    }
+    if (!routesReceived) {
+      routesReceived = true
+      if (attached) applyFeatures()
+    }
   }
 
   private fun applyOptions(liveMap: GoogleMap) {
@@ -380,68 +396,47 @@ class HybridMapSurface @JvmOverloads constructor(
     }
   }
 
-  private fun applyRoutes(liveMap: GoogleMap, context: Context) {
-    if (!routesDirty) return
-    routesDirty = false
-    val nextApplied = LinkedHashMap<String, MapRoute>(routes.size)
-    for (route in routes) nextApplied[route.id] = route
-    if (routeHandles.isNotEmpty()) {
-      routeHandles.entries.removeAll { (id, line) ->
-        if (id in nextApplied) false else {
-          line.remove()
-          true
-        }
-      }
-    }
+  private fun applyRouteDelta(liveMap: GoogleMap, context: Context, delta: RouteDelta) {
+    for (id in delta.removed) routeHandles.remove(id)?.remove()
     val density = context.resources.displayMetrics.density
-    val orderedRoutes = routesInOrder(routes)
-    for (index in orderedRoutes.indices) {
-      val route = orderedRoutes[index]
+    for ((_, route) in delta.geometry) {
+      val points = route.coordinates.map { it.toLatLng() }
+      val width = routeWidth(route, density)
+      val color = routeColor(route)
+      val pattern = route.dashPattern?.let { dashPattern(it, density) }
       val existing = routeHandles[route.id]
-      val order = index.toFloat()
-      val width = ((route.strokeWidth ?: 4.0) * density)
-        .coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat()
-      val color = parseHexColor(route.strokeColor) ?: Color.rgb(0, 122, 255)
       if (existing == null) {
+        // Placed by the `ranked` step, which every added ID produces.
         routeHandles[route.id] = liveMap.addPolyline(
-          PolylineOptions()
-            .addAll(route.coordinates.map { it.toLatLng() })
-            .width(width)
-            .color(color)
-            .pattern(route.dashPattern?.let { dashPattern(it, density) })
-            .zIndex(order),
+          PolylineOptions().addAll(points).width(width).color(color).pattern(pattern).zIndex(0f),
         )
       } else {
-        val previous = appliedRoutes[route.id]
-        if (!route.coordinates.contentEquals(previous?.coordinates)) {
-          existing.points = route.coordinates.map { it.toLatLng() }
-        }
-        if (existing.zIndex != order) existing.zIndex = order
-        if (existing.width != width) existing.width = width
-        if (existing.color != color) existing.color = color
-        if (!route.dashPattern.contentEquals(previous?.dashPattern)) {
-          existing.pattern = route.dashPattern?.let { dashPattern(it, density) }
-        }
+        existing.points = points
+        existing.width = width
+        existing.color = color
+        existing.pattern = pattern
       }
     }
-    appliedRoutes = nextApplied
+    for ((old, route) in delta.restyled) {
+      val line = routeHandles[route.id] ?: continue
+      if (old.strokeWidth != route.strokeWidth) line.width = routeWidth(route, density)
+      if (old.strokeColor != route.strokeColor) line.color = routeColor(route)
+      if (!old.dashPattern.contentEquals(route.dashPattern)) {
+        line.pattern = route.dashPattern?.let { dashPattern(it, density) }
+      }
+    }
+    delta.ranked?.forEachIndexed { index, route ->
+      val order = index.toFloat()
+      routeHandles[route.id]?.let { if (it.zIndex != order) it.zIndex = order }
+    }
   }
+
+  private fun routeWidth(route: MapRoute, density: Float): Float =
+    ((route.strokeWidth ?: 4.0) * density).coerceAtMost(Float.MAX_VALUE.toDouble()).toFloat()
+
+  private fun routeColor(route: MapRoute): Int = parseHexColor(route.strokeColor) ?: Color.rgb(0, 122, 255)
 
   private fun markersInOrder(items: Array<MapMarker>): List<MapMarker> {
-    var sorted = true
-    var prev = Double.NEGATIVE_INFINITY
-    for (item in items) {
-      val z = item.zIndex ?: 0.0
-      if (z < prev) {
-        sorted = false
-        break
-      }
-      prev = z
-    }
-    return if (sorted) items.asList() else items.sortedBy { it.zIndex ?: 0.0 }
-  }
-
-  private fun routesInOrder(items: Array<MapRoute>): List<MapRoute> {
     var sorted = true
     var prev = Double.NEGATIVE_INFINITY
     for (item in items) {
@@ -769,7 +764,6 @@ class HybridMapSurface @JvmOverloads constructor(
     cancelScheduledIconRefresh()
     optionsDirty = true
     markersDirty = true
-    routesDirty = true
     hasFeatures = false
     rejectSnapshots()
     clearFeatures()
@@ -802,7 +796,8 @@ class HybridMapSurface @JvmOverloads constructor(
     onDrag = null
     onCameraMove = null
     markers = emptyArray()
-    routes = emptyArray()
+    routeStore.clear()
+    routesReceived = false
   }
 
   private inner class SurfaceHost(context: Context) : FrameLayout(context) {
