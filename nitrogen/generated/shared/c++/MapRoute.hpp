@@ -30,6 +30,8 @@
 
 // Forward declaration of `Coordinate` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct Coordinate; }
+// Forward declaration of `RouteSpan` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteSpan; }
 // Forward declaration of `RouteDrag` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct RouteDrag; }
 
@@ -37,6 +39,7 @@ namespace margelo::nitro::mapssession { struct RouteDrag; }
 #include "Coordinate.hpp"
 #include <vector>
 #include <optional>
+#include "RouteSpan.hpp"
 #include "RouteDrag.hpp"
 
 namespace margelo::nitro::mapssession {
@@ -53,11 +56,12 @@ namespace margelo::nitro::mapssession {
     std::optional<double> strokeWidth     SWIFT_PRIVATE;
     std::optional<double> zIndex     SWIFT_PRIVATE;
     std::optional<std::vector<double>> dashPattern     SWIFT_PRIVATE;
+    std::optional<std::vector<RouteSpan>> spans     SWIFT_PRIVATE;
     std::optional<RouteDrag> drag     SWIFT_PRIVATE;
 
   public:
     MapRoute() = default;
-    explicit MapRoute(std::string id, std::vector<Coordinate> coordinates, std::optional<double> hitSlop, std::optional<std::string> strokeColor, std::optional<double> strokeWidth, std::optional<double> zIndex, std::optional<std::vector<double>> dashPattern, std::optional<RouteDrag> drag): id(id), coordinates(coordinates), hitSlop(hitSlop), strokeColor(strokeColor), strokeWidth(strokeWidth), zIndex(zIndex), dashPattern(dashPattern), drag(drag) {}
+    explicit MapRoute(std::string id, std::vector<Coordinate> coordinates, std::optional<double> hitSlop, std::optional<std::string> strokeColor, std::optional<double> strokeWidth, std::optional<double> zIndex, std::optional<std::vector<double>> dashPattern, std::optional<std::vector<RouteSpan>> spans, std::optional<RouteDrag> drag): id(id), coordinates(coordinates), hitSlop(hitSlop), strokeColor(strokeColor), strokeWidth(strokeWidth), zIndex(zIndex), dashPattern(dashPattern), spans(spans), drag(drag) {}
 
   public:
     friend bool operator==(const MapRoute& lhs, const MapRoute& rhs) = default;
@@ -80,6 +84,7 @@ namespace margelo::nitro {
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strokeWidth"))),
         JSIConverter<std::optional<double>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "zIndex"))),
         JSIConverter<std::optional<std::vector<double>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "dashPattern"))),
+        JSIConverter<std::optional<std::vector<margelo::nitro::mapssession::RouteSpan>>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "spans"))),
         JSIConverter<std::optional<margelo::nitro::mapssession::RouteDrag>>::fromJSI(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "drag")))
       );
     }
@@ -92,6 +97,7 @@ namespace margelo::nitro {
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "strokeWidth"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.strokeWidth));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "zIndex"), JSIConverter<std::optional<double>>::toJSI(runtime, arg.zIndex));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "dashPattern"), JSIConverter<std::optional<std::vector<double>>>::toJSI(runtime, arg.dashPattern));
+      obj.setProperty(runtime, PropNameIDCache::get(runtime, "spans"), JSIConverter<std::optional<std::vector<margelo::nitro::mapssession::RouteSpan>>>::toJSI(runtime, arg.spans));
       obj.setProperty(runtime, PropNameIDCache::get(runtime, "drag"), JSIConverter<std::optional<margelo::nitro::mapssession::RouteDrag>>::toJSI(runtime, arg.drag));
       return obj;
     }
@@ -110,6 +116,7 @@ namespace margelo::nitro {
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "strokeWidth")))) return false;
       if (!JSIConverter<std::optional<double>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "zIndex")))) return false;
       if (!JSIConverter<std::optional<std::vector<double>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "dashPattern")))) return false;
+      if (!JSIConverter<std::optional<std::vector<margelo::nitro::mapssession::RouteSpan>>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "spans")))) return false;
       if (!JSIConverter<std::optional<margelo::nitro::mapssession::RouteDrag>>::canConvert(runtime, obj.getProperty(runtime, PropNameIDCache::get(runtime, "drag")))) return false;
       return true;
     }

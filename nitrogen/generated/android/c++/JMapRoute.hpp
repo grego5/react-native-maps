@@ -19,9 +19,11 @@
 #include "JMapPoint.hpp"
 #include "JMarkerImage.hpp"
 #include "JRouteDrag.hpp"
+#include "JRouteSpan.hpp"
 #include "MapPoint.hpp"
 #include "MarkerImage.hpp"
 #include "RouteDrag.hpp"
+#include "RouteSpan.hpp"
 #include <optional>
 #include <string>
 #include <vector>
@@ -59,6 +61,8 @@ namespace margelo::nitro::mapssession {
       jni::local_ref<jni::JDouble> zIndex = this->getFieldValue(fieldZIndex);
       static const auto fieldDashPattern = clazz->getField<jni::JArrayDouble>("dashPattern");
       jni::local_ref<jni::JArrayDouble> dashPattern = this->getFieldValue(fieldDashPattern);
+      static const auto fieldSpans = clazz->getField<jni::JArrayClass<JRouteSpan>>("spans");
+      jni::local_ref<jni::JArrayClass<JRouteSpan>> spans = this->getFieldValue(fieldSpans);
       static const auto fieldDrag = clazz->getField<JRouteDrag>("drag");
       jni::local_ref<JRouteDrag> drag = this->getFieldValue(fieldDrag);
       return MapRoute(
@@ -83,6 +87,16 @@ namespace margelo::nitro::mapssession {
           dashPattern->getRegion(0, __size, __vector.data());
           return __vector;
         }()) : std::nullopt,
+        spans != nullptr ? std::make_optional([&](auto&& __input) {
+          size_t __size = __input->size();
+          std::vector<RouteSpan> __vector;
+          __vector.reserve(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            auto __element = __input->getElement(__i);
+            __vector.push_back(__element->toCpp());
+          }
+          return __vector;
+        }(spans)) : std::nullopt,
         drag != nullptr ? std::make_optional(drag->toCpp()) : std::nullopt
       );
     }
@@ -93,7 +107,7 @@ namespace margelo::nitro::mapssession {
      */
     [[maybe_unused]]
     static jni::local_ref<JMapRoute::javaobject> fromCpp(const MapRoute& value) {
-      using JSignature = JMapRoute(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<JCoordinate>>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<JRouteDrag>);
+      using JSignature = JMapRoute(jni::alias_ref<jni::JString>, jni::alias_ref<jni::JArrayClass<JCoordinate>>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JString>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JDouble>, jni::alias_ref<jni::JArrayDouble>, jni::alias_ref<jni::JArrayClass<JRouteSpan>>, jni::alias_ref<JRouteDrag>);
       static const auto clazz = javaClassStatic();
       static const auto create = clazz->getStaticMethod<JSignature>("fromCpp");
       return create(
@@ -119,6 +133,16 @@ namespace margelo::nitro::mapssession {
           __array->setRegion(0, __size, value.dashPattern.value().data());
           return __array;
         }() : nullptr,
+        value.spans.has_value() ? [&](auto&& __input) {
+          size_t __size = __input.size();
+          jni::local_ref<jni::JArrayClass<JRouteSpan>> __array = jni::JArrayClass<JRouteSpan>::newArray(__size);
+          for (size_t __i = 0; __i < __size; __i++) {
+            const auto& __element = __input[__i];
+            auto __elementJni = JRouteSpan::fromCpp(__element);
+            __array->setElement(__i, *__elementJni);
+          }
+          return __array;
+        }(value.spans.value()) : nullptr,
         value.drag.has_value() ? JRouteDrag::fromCpp(value.drag.value()) : nullptr
       );
     }

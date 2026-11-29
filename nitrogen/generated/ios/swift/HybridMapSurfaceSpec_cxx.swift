@@ -138,23 +138,6 @@ open class HybridMapSurfaceSpec_cxx {
     }
   }
   
-  public final var routes: bridge.std__vector_MapRoute_ {
-    @inline(__always)
-    get {
-      return { () -> bridge.std__vector_MapRoute_ in
-        var __vector = bridge.create_std__vector_MapRoute_(self.__implementation.routes.count)
-        for __item in self.__implementation.routes {
-          __vector.push_back(__item)
-        }
-        return __vector
-      }()
-    }
-    @inline(__always)
-    set {
-      self.__implementation.routes = newValue.map({ __item in __item })
-    }
-  }
-  
   public final var provider: Int32 {
     @inline(__always)
     get {
@@ -756,6 +739,17 @@ open class HybridMapSurfaceSpec_cxx {
     } catch (let __error) {
       let __exceptionPtr = __error.toCpp()
       return bridge.create_Result_std__shared_ptr_Promise_void___(__exceptionPtr)
+    }
+  }
+  
+  @inline(__always)
+  public final func applyRouteChanges(changes: RouteChanges) -> bridge.Result_void_ {
+    do {
+      try self.__implementation.applyRouteChanges(changes: changes)
+      return bridge.create_Result_void_()
+    } catch (let __error) {
+      let __exceptionPtr = __error.toCpp()
+      return bridge.create_Result_void_(__exceptionPtr)
     }
   }
   

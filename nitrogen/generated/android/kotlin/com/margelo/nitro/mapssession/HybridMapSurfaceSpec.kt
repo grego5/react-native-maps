@@ -38,12 +38,6 @@ abstract class HybridMapSurfaceSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
-  abstract var routes: Array<MapRoute>
-  
-  @get:DoNotStrip
-  @get:Keep
-  @set:DoNotStrip
-  @set:Keep
   abstract var provider: MapProvider
   
   @get:DoNotStrip
@@ -234,6 +228,10 @@ abstract class HybridMapSurfaceSpec: HybridView() {
   @DoNotStrip
   @Keep
   abstract fun hideCallout(): Promise<Unit>
+  
+  @DoNotStrip
+  @Keep
+  abstract fun applyRouteChanges(changes: RouteChanges): Unit
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

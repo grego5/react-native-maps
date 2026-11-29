@@ -16,18 +16,20 @@ import type {
   MapRoute as NativeMapRoute,
   MapPoint,
   MapProvider,
-  MapSurfaceMethods,
+  MapSurfaceMethods as NativeMapSurfaceMethods,
   MapSurfaceProps as NativeMapSurfaceProps,
   MapTap,
   MarkerImage,
   RouteAppearance as NativeRouteAppearance,
   RouteDrag as NativeRouteDrag,
+  RouteSpan as NativeRouteSpan,
 } from './MapSurface.nitro';
+import { diffRoutes, emptySent, fullChanges, type SentRoutes } from './routeChanges';
 
 export type { Coordinate, MarkerImage } from './MapSurface.nitro';
 export type { CameraFit, CameraMove, CameraReveal, EdgePadding, InitialCamera, InitialFit } from './MapSurface.nitro';
 export type { MapCamera, MapCameraEvent, MapCameraPhase } from './MapSurface.nitro';
-export type { MapDragEvent, MapDragPhase, MapFeatureHits, MapPoint, MapPoiTap, MapProvider, MapSurfaceMethods, MapTap, MapType } from './MapSurface.nitro';
+export type { MapDragEvent, MapDragPhase, MapFeatureHits, MapPoint, MapPoiTap, MapProvider, MapTap, MapType } from './MapSurface.nitro';
 
 /** A marker image: `{ uri, scale }` or a `require()` asset. */
 export type ImageSource = MarkerImage | ImageRequireSource;
@@ -45,14 +47,25 @@ export type RouteDrag = (
   | { anchorMarkerIds: NonNullable<NativeRouteDrag['anchorMarkerIds']>; anchors?: never; preview?: DragPreview }
   | { anchors?: never; anchorMarkerIds?: never; preview: DragPreview & { style: 'peel' } }
 );
-export type RouteAppearance = Omit<NativeRouteAppearance, 'drag' | 'strokeColor'> & {
+export type RouteSpan = Omit<NativeRouteSpan, 'strokeColor'> & { strokeColor: ColorValue };
+export type RouteAppearance = Omit<NativeRouteAppearance, 'drag' | 'strokeColor' | 'spans'> & {
   drag?: RouteDrag;
   strokeColor?: ColorValue;
+  /**
+   * Each span colors the route from its `from` coordinate index (fractions start inside a segment) to the
+   * next span's `from`, or to the end. Before the first span the route uses `strokeColor`. Not allowed
+   * together with `dashPattern`.
+   */
+  spans?: RouteSpan[];
 };
-export type MapRoute = Omit<NativeMapRoute, 'drag' | 'strokeColor'> & {
+export type MapRoute = Omit<NativeMapRoute, 'drag' | 'strokeColor' | 'spans'> & {
   drag?: RouteDrag;
   strokeColor?: ColorValue;
+  /** See `RouteAppearance.spans`. */
+  spans?: RouteSpan[];
 };
+/** Imperative map methods passed to `onRef`. */
+export type MapSurfaceMethods = Omit<NativeMapSurfaceMethods, 'applyRouteChanges'>;
 
 export type MapSurfaceProps = Omit<ViewProps, 'children'> & MapOptions & {
   children?: never;
@@ -82,7 +95,7 @@ export type MapSurfaceProps = Omit<ViewProps, 'children'> & MapOptions & {
   onRef?: (ref: MapSurfaceMethods) => void;
 };
 
-const NativeMapSurface = getHostComponent<NativeMapSurfaceProps, MapSurfaceMethods>(
+const NativeMapSurface = getHostComponent<NativeMapSurfaceProps, NativeMapSurfaceMethods>(
   'MapSurface',
   () => viewConfig,
 );
@@ -91,8 +104,12 @@ const EMPTY_MARKERS: NativeMapMarker[] = Object.freeze([]) as unknown as NativeM
 const EMPTY_ROUTES: NativeMapRoute[] = Object.freeze([]) as unknown as NativeMapRoute[];
 
 /**
- * Each prop crosses into native code only when its identity changes. Keep `markers` and `routes`
- * stable (memoized arrays) to avoid native work; event handlers are stabilized internally.
+ * Each prop crosses into native code only when its identity changes. Keep `markers` stable (a memoized
+ * array) to avoid native work; event handlers are stabilized internally.
+ *
+ * Routes are diffed by ID and only changes reach native code. A geometry change needs a new `coordinates`
+ * array; a reused array means unchanged geometry. Style fields are compared by value, so a rebuilt route
+ * object with the same values sends nothing.
  */
 export function MapSurface({
   markers, routes, initialCamera, initialFit, dragRestMs, onCameraMove, onReady, onRendered, onTap, onPoiTap, onCalloutClose, onDrag, onRef, pinDragPreview,
@@ -107,7 +124,18 @@ export function MapSurface({
     [mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors],
   );
   const nativeMarkers = useMemo(() => (markers ? prepareMarkers(markers) : EMPTY_MARKERS), [markers]);
-  const nativeRoutes = useMemo(() => (routes ? prepareRoutes(routes) : EMPTY_ROUTES), [routes]);
+  const lastInput = useRef<ReadonlyMap<string, MapRoute> | undefined>(undefined);
+  const nativeRoutes = useMemo(() => (routes ? prepareRoutes(routes, lastInput.current) : EMPTY_ROUTES), [routes]);
+  const latestRoutes = useRef(nativeRoutes);
+  const sent = useRef<{ target: NativeMapSurfaceMethods | undefined; routes: SentRoutes }>({ target: undefined, routes: emptySent() });
+  useLayoutEffect(() => {
+    lastInput.current = routes && new Map(routes.map((route) => [route.id, route]));
+    latestRoutes.current = nativeRoutes;
+    const { target, routes: sentRoutes } = sent.current;
+    if (!target) return;
+    const changes = diffRoutes(sentRoutes, nativeRoutes);
+    if (changes) target.applyRouteChanges(changes);
+  }, [routes, nativeRoutes]);
   const nativePinDragPreview = useMemo(
     () => pinDragPreview && preparePreview(pinDragPreview),
     [pinDragPreview],
@@ -126,13 +154,18 @@ export function MapSurface({
     onPoiTap: callback((event: MapPoiTap) => callbacks.current.onPoiTap?.(event)),
     onCalloutClose: callback((markerId: string) => callbacks.current.onCalloutClose?.(markerId)),
     onDrag: callback((event: MapDragEvent) => callbacks.current.onDrag?.(event)),
-    onRef: callback((ref: MapSurfaceMethods) => callbacks.current.onRef?.(ref)),
+    onRef: callback((ref: NativeMapSurfaceMethods) => {
+      if (ref !== sent.current.target) {
+        sent.current.target = ref;
+        ref.applyRouteChanges(fullChanges(sent.current.routes, latestRoutes.current));
+      }
+      callbacks.current.onRef?.(ref);
+    }),
   }));
   return (
     <NativeMapSurface
       {...viewProps}
       markers={nativeMarkers}
-      routes={nativeRoutes}
       options={options}
       initialCamera={nativeInitialCamera}
       initialFit={nativeInitialFit}
@@ -145,7 +178,7 @@ export function MapSurface({
       onCalloutClose={onCalloutClose ? nativeCallbacks.onCalloutClose : undefined}
       onDrag={onDrag ? nativeCallbacks.onDrag : undefined}
       pinDragPreview={nativePinDragPreview}
-      hybridRef={onRef ? nativeCallbacks.onRef : undefined}
+      hybridRef={nativeCallbacks.onRef}
     />
   );
 }
@@ -249,8 +282,11 @@ function prepareMarkers(markers: MapMarker[]): NativeMapMarker[] {
   return resolved ?? (markers as NativeMapMarker[]);
 }
 
-/** Resolves `require()` route preview assets and validates routes in a single pass. */
-function prepareRoutes(routes: MapRoute[]): NativeMapRoute[] {
+/**
+ * Resolves `require()` route preview assets and validates routes in a single pass. `previous` holds the
+ * last sent public routes by ID; a reused `coordinates` array is not validated again.
+ */
+function prepareRoutes(routes: MapRoute[], previous: ReadonlyMap<string, MapRoute> | undefined): NativeMapRoute[] {
   const ids = new Set<string>();
   let resolved: NativeMapRoute[] | undefined;
   for (let i = 0; i < routes.length; i++) {
@@ -261,7 +297,9 @@ function prepareRoutes(routes: MapRoute[]): NativeMapRoute[] {
     ids.add(route.id);
     const coordinates = route.coordinates;
     if (coordinates.length < 2) throw new Error('A route needs at least two coordinates');
-    for (let j = 0; j < coordinates.length; j++) validateCoordinate(coordinates[j]);
+    if (previous?.get(route.id)?.coordinates !== coordinates) {
+      for (let j = 0; j < coordinates.length; j++) validateCoordinate(coordinates[j]);
+    }
 
     let nextRoute = route as NativeMapRoute;
     const drag = route.drag;
@@ -296,6 +334,11 @@ function prepareRoutes(routes: MapRoute[]): NativeMapRoute[] {
       nextRoute = { ...nextRoute, strokeColor };
       if (!resolved) resolved = (routes as NativeMapRoute[]).slice(0, i);
     }
+    const spans = prepareSpans(route);
+    if (spans !== route.spans) {
+      nextRoute = { ...nextRoute, spans };
+      if (!resolved) resolved = (routes as NativeMapRoute[]).slice(0, i);
+    }
     if (route.zIndex !== undefined && !Number.isFinite(route.zIndex)) throw new Error('Route zIndex must be finite');
     if (route.hitSlop !== undefined && (!Number.isFinite(route.hitSlop) || route.hitSlop < 0)) {
       throw new Error('Route hitSlop must be finite and nonnegative');
@@ -303,6 +346,39 @@ function prepareRoutes(routes: MapRoute[]): NativeMapRoute[] {
     if (resolved) resolved.push(nextRoute);
   }
   return resolved ?? (routes as NativeMapRoute[]);
+}
+
+/** Native spans by public array, so an unchanged array keeps its native identity. */
+const nativeSpans = new WeakMap<RouteSpan[], NativeRouteSpan[]>();
+
+function prepareSpans({ spans, dashPattern, coordinates }: MapRoute): NativeRouteSpan[] | undefined {
+  if (!spans || spans.length === 0) return undefined;
+  if (dashPattern !== undefined) throw new Error('A route cannot set both spans and dashPattern');
+  const end = coordinates.length - 1;
+  const cached = nativeSpans.get(spans);
+  if (cached) {
+    if (!(cached[cached.length - 1].from < end)) throw new Error('Route spans need increasing from values inside the route');
+    return cached;
+  }
+  let prepared: NativeRouteSpan[] | undefined;
+  for (let i = 0; i < spans.length; i++) {
+    const span = spans[i];
+    const from = span.from;
+    if (!(Number.isFinite(from) && from >= 0 && from < end && (i === 0 || from > spans[i - 1].from))) {
+      throw new Error('Route spans need increasing from values inside the route');
+    }
+    const strokeColor = normalizeStrokeColor(span.strokeColor);
+    if (strokeColor === undefined) throw new Error('strokeColor must be a valid color');
+    if (strokeColor !== span.strokeColor) {
+      if (!prepared) prepared = (spans as NativeRouteSpan[]).slice(0, i);
+      prepared.push({ from, strokeColor });
+    } else if (prepared) {
+      prepared.push(span as NativeRouteSpan);
+    }
+  }
+  const result = prepared ?? (spans as NativeRouteSpan[]);
+  nativeSpans.set(spans, result);
+  return result;
 }
 
 function validateInitialCamera(camera: InitialCamera) {

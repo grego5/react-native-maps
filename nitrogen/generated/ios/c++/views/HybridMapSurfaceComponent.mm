@@ -104,12 +104,6 @@ using namespace margelo::nitro::mapssession::views;
           : !newViewProps.markers.hasSameValue(oldViewProps->markers)) {
       swiftPart.setMarkers(newViewProps.markers.get());
     }
-    // routes: array
-    if (oldViewProps == nullptr
-          ? newViewProps.routes.isProvided()
-          : !newViewProps.routes.hasSameValue(oldViewProps->routes)) {
-      swiftPart.setRoutes(newViewProps.routes.get());
-    }
     // provider: enum
     if (oldViewProps == nullptr
           ? newViewProps.provider.isProvided()

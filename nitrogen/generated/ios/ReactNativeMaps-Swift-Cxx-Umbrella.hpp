@@ -58,8 +58,16 @@ namespace margelo::nitro::mapssession { struct MapTap; }
 namespace margelo::nitro::mapssession { enum class MapType; }
 // Forward declaration of `MarkerImage` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MarkerImage; }
+// Forward declaration of `RouteChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteChanges; }
 // Forward declaration of `RouteDrag` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct RouteDrag; }
+// Forward declaration of `RouteRestyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteRestyle; }
+// Forward declaration of `RouteSpan` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteSpan; }
+// Forward declaration of `RouteStyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteStyle; }
 
 // Include C++ defined types
 #include "CameraFit.hpp"
@@ -87,7 +95,11 @@ namespace margelo::nitro::mapssession { struct RouteDrag; }
 #include "MapTap.hpp"
 #include "MapType.hpp"
 #include "MarkerImage.hpp"
+#include "RouteChanges.hpp"
 #include "RouteDrag.hpp"
+#include "RouteRestyle.hpp"
+#include "RouteSpan.hpp"
+#include "RouteStyle.hpp"
 #include <NitroModules/Promise.hpp>
 #include <NitroModules/Result.hpp>
 #include <exception>

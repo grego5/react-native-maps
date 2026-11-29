@@ -15,14 +15,6 @@ namespace margelo::nitro::mapssession { struct Coordinate; }
 namespace margelo::nitro::mapssession { struct MarkerImage; }
 // Forward declaration of `MapPoint` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapPoint; }
-// Forward declaration of `MapRoute` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MapRoute; }
-// Forward declaration of `RouteDrag` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct RouteDrag; }
-// Forward declaration of `DragPreview` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct DragPreview; }
-// Forward declaration of `DragPreviewStyle` to properly resolve imports.
-namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
 // Forward declaration of `MapProvider` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapProvider; }
 // Forward declaration of `MapOptions` to properly resolve imports.
@@ -45,6 +37,10 @@ namespace margelo::nitro::mapssession { struct MapCamera; }
 namespace margelo::nitro::mapssession { struct MapTap; }
 // Forward declaration of `MapPoiTap` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapPoiTap; }
+// Forward declaration of `DragPreview` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct DragPreview; }
+// Forward declaration of `DragPreviewStyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
 // Forward declaration of `MapDragEvent` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapDragEvent; }
 // Forward declaration of `MapDragPhase` to properly resolve imports.
@@ -57,6 +53,18 @@ namespace margelo::nitro::mapssession { struct MapFeatureHits; }
 namespace margelo::nitro::mapssession { struct CameraMove; }
 // Forward declaration of `CameraFit` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct CameraFit; }
+// Forward declaration of `RouteChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteChanges; }
+// Forward declaration of `MapRoute` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MapRoute; }
+// Forward declaration of `RouteSpan` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteSpan; }
+// Forward declaration of `RouteDrag` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteDrag; }
+// Forward declaration of `RouteRestyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteRestyle; }
+// Forward declaration of `RouteStyle` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteStyle; }
 
 #include "MapMarker.hpp"
 #include <vector>
@@ -69,14 +77,6 @@ namespace margelo::nitro::mapssession { struct CameraFit; }
 #include "JMarkerImage.hpp"
 #include "MapPoint.hpp"
 #include "JMapPoint.hpp"
-#include "MapRoute.hpp"
-#include "JMapRoute.hpp"
-#include "RouteDrag.hpp"
-#include "JRouteDrag.hpp"
-#include "DragPreview.hpp"
-#include "JDragPreview.hpp"
-#include "DragPreviewStyle.hpp"
-#include "JDragPreviewStyle.hpp"
 #include "MapProvider.hpp"
 #include "JMapProvider.hpp"
 #include "MapOptions.hpp"
@@ -106,6 +106,10 @@ namespace margelo::nitro::mapssession { struct CameraFit; }
 #include "JFunc_void_MapPoiTap.hpp"
 #include "JMapPoiTap.hpp"
 #include "JFunc_void_std__string.hpp"
+#include "DragPreview.hpp"
+#include "JDragPreview.hpp"
+#include "DragPreviewStyle.hpp"
+#include "JDragPreviewStyle.hpp"
 #include "MapDragEvent.hpp"
 #include "JFunc_void_MapDragEvent.hpp"
 #include "JMapDragEvent.hpp"
@@ -122,6 +126,18 @@ namespace margelo::nitro::mapssession { struct CameraFit; }
 #include "JCameraMove.hpp"
 #include "CameraFit.hpp"
 #include "JCameraFit.hpp"
+#include "RouteChanges.hpp"
+#include "JRouteChanges.hpp"
+#include "MapRoute.hpp"
+#include "JMapRoute.hpp"
+#include "RouteSpan.hpp"
+#include "JRouteSpan.hpp"
+#include "RouteDrag.hpp"
+#include "JRouteDrag.hpp"
+#include "RouteRestyle.hpp"
+#include "JRouteRestyle.hpp"
+#include "RouteStyle.hpp"
+#include "JRouteStyle.hpp"
 
 namespace margelo::nitro::mapssession {
 
@@ -179,33 +195,6 @@ namespace margelo::nitro::mapssession {
       }
       return __array;
     }(markers));
-  }
-  std::vector<MapRoute> JHybridMapSurfaceSpec::getRoutes() {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<jni::JArrayClass<JMapRoute>>()>("getRoutes");
-    auto __result = method(_javaPart);
-    return [&](auto&& __input) {
-      size_t __size = __input->size();
-      std::vector<MapRoute> __vector;
-      __vector.reserve(__size);
-      for (size_t __i = 0; __i < __size; __i++) {
-        auto __element = __input->getElement(__i);
-        __vector.push_back(__element->toCpp());
-      }
-      return __vector;
-    }(__result);
-  }
-  void JHybridMapSurfaceSpec::setRoutes(const std::vector<MapRoute>& routes) {
-    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<jni::JArrayClass<JMapRoute>> /* routes */)>("setRoutes");
-    method(_javaPart, [&](auto&& __input) {
-      size_t __size = __input.size();
-      jni::local_ref<jni::JArrayClass<JMapRoute>> __array = jni::JArrayClass<JMapRoute>::newArray(__size);
-      for (size_t __i = 0; __i < __size; __i++) {
-        const auto& __element = __input[__i];
-        auto __elementJni = JMapRoute::fromCpp(__element);
-        __array->setElement(__i, *__elementJni);
-      }
-      return __array;
-    }(routes));
   }
   MapProvider JHybridMapSurfaceSpec::getProvider() {
     static const auto method = _javaPart->javaClassStatic()->getMethod<jni::local_ref<JMapProvider>()>("getProvider");
@@ -613,6 +602,10 @@ namespace margelo::nitro::mapssession {
       });
       return __promise;
     }();
+  }
+  void JHybridMapSurfaceSpec::applyRouteChanges(const RouteChanges& changes) {
+    static const auto method = _javaPart->javaClassStatic()->getMethod<void(jni::alias_ref<JRouteChanges> /* changes */)>("applyRouteChanges");
+    method(_javaPart, JRouteChanges::fromCpp(changes));
   }
 
 } // namespace margelo::nitro::mapssession

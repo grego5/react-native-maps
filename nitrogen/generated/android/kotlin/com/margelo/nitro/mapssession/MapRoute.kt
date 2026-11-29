@@ -41,6 +41,9 @@ data class MapRoute(
   val dashPattern: DoubleArray?,
   @DoNotStrip
   @Keep
+  val spans: Array<RouteSpan>?,
+  @DoNotStrip
+  @Keep
   val drag: RouteDrag?
 ) {
   /* primary constructor */
@@ -55,6 +58,7 @@ data class MapRoute(
       && Objects.deepEquals(this.strokeWidth, other.strokeWidth)
       && Objects.deepEquals(this.zIndex, other.zIndex)
       && Objects.deepEquals(this.dashPattern, other.dashPattern)
+      && Objects.deepEquals(this.spans, other.spans)
       && Objects.deepEquals(this.drag, other.drag)
   }
 
@@ -67,6 +71,7 @@ data class MapRoute(
       strokeWidth,
       zIndex,
       dashPattern,
+      spans,
       drag
     ).contentDeepHashCode()
   }
@@ -79,8 +84,8 @@ data class MapRoute(
     @Keep
     @Suppress("unused")
     @JvmStatic
-    private fun fromCpp(id: String, coordinates: Array<Coordinate>, hitSlop: Double?, strokeColor: String?, strokeWidth: Double?, zIndex: Double?, dashPattern: DoubleArray?, drag: RouteDrag?): MapRoute {
-      return MapRoute(id, coordinates, hitSlop, strokeColor, strokeWidth, zIndex, dashPattern, drag)
+    private fun fromCpp(id: String, coordinates: Array<Coordinate>, hitSlop: Double?, strokeColor: String?, strokeWidth: Double?, zIndex: Double?, dashPattern: DoubleArray?, spans: Array<RouteSpan>?, drag: RouteDrag?): MapRoute {
+      return MapRoute(id, coordinates, hitSlop, strokeColor, strokeWidth, zIndex, dashPattern, spans, drag)
     }
   }
 }

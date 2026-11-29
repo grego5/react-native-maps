@@ -15,8 +15,6 @@
 
 // Forward declaration of `MapMarker` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapMarker; }
-// Forward declaration of `MapRoute` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MapRoute; }
 // Forward declaration of `MapProvider` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapProvider; }
 // Forward declaration of `MapOptions` to properly resolve imports.
@@ -49,10 +47,11 @@ namespace margelo::nitro::mapssession { enum class CameraReveal; }
 namespace margelo::nitro::mapssession { struct MapPoint; }
 // Forward declaration of `MapFeatureHits` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapFeatureHits; }
+// Forward declaration of `RouteChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteChanges; }
 
 #include "MapMarker.hpp"
 #include <vector>
-#include "MapRoute.hpp"
 #include "MapProvider.hpp"
 #include "MapOptions.hpp"
 #include <optional>
@@ -73,6 +72,7 @@ namespace margelo::nitro::mapssession { struct MapFeatureHits; }
 #include "CameraReveal.hpp"
 #include "MapPoint.hpp"
 #include "MapFeatureHits.hpp"
+#include "RouteChanges.hpp"
 
 namespace margelo::nitro::mapssession {
 
@@ -103,8 +103,6 @@ namespace margelo::nitro::mapssession {
       // Properties
       virtual std::vector<MapMarker> getMarkers() = 0;
       virtual void setMarkers(const std::vector<MapMarker>& markers) = 0;
-      virtual std::vector<MapRoute> getRoutes() = 0;
-      virtual void setRoutes(const std::vector<MapRoute>& routes) = 0;
       virtual MapProvider getProvider() = 0;
       virtual void setProvider(MapProvider provider) = 0;
       virtual std::optional<MapOptions> getOptions() = 0;
@@ -150,6 +148,7 @@ namespace margelo::nitro::mapssession {
       virtual std::shared_ptr<Promise<MapFeatureHits>> queryFeatures(const MapPoint& point, double radius) = 0;
       virtual std::shared_ptr<Promise<void>> showCallout(const std::string& markerId) = 0;
       virtual std::shared_ptr<Promise<void>> hideCallout() = 0;
+      virtual void applyRouteChanges(const RouteChanges& changes) = 0;
 
     protected:
       // Hybrid Setup

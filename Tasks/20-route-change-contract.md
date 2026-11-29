@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented; native builds break until tasks 21 and 22.
 
 ## Objective
 

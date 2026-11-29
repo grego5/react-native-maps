@@ -11,7 +11,6 @@ import NitroModules
 public protocol HybridMapSurfaceSpec_protocol: HybridObject, HybridView {
   // Properties
   var markers: [MapMarker] { get set }
-  var routes: [MapRoute] { get set }
   var provider: MapProvider { get set }
   var options: MapOptions? { get set }
   var initialCamera: InitialCamera? { get set }
@@ -41,6 +40,7 @@ public protocol HybridMapSurfaceSpec_protocol: HybridObject, HybridView {
   func queryFeatures(point: MapPoint, radius: Double) throws -> Promise<MapFeatureHits>
   func showCallout(markerId: String) throws -> Promise<Void>
   func hideCallout() throws -> Promise<Void>
+  func applyRouteChanges(changes: RouteChanges) throws -> Void
 }
 
 public extension HybridMapSurfaceSpec_protocol {

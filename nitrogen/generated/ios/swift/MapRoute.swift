@@ -18,7 +18,7 @@ public extension MapRoute {
   /**
    * Create a new instance of `MapRoute`.
    */
-  init(id: String, coordinates: [Coordinate], hitSlop: Double?, strokeColor: String?, strokeWidth: Double?, zIndex: Double?, dashPattern: [Double]?, drag: RouteDrag?) {
+  init(id: String, coordinates: [Coordinate], hitSlop: Double?, strokeColor: String?, strokeWidth: Double?, zIndex: Double?, dashPattern: [Double]?, spans: [RouteSpan]?, drag: RouteDrag?) {
     self.init(std.string(id), { () -> bridge.std__vector_Coordinate_ in
       var __vector = bridge.create_std__vector_Coordinate_(coordinates.count)
       for __item in coordinates {
@@ -53,6 +53,18 @@ public extension MapRoute {
       if let __unwrappedValue = dashPattern {
         return bridge.create_std__optional_std__vector_double__({ () -> bridge.std__vector_double_ in
           var __vector = bridge.create_std__vector_double_(__unwrappedValue.count)
+          for __item in __unwrappedValue {
+            __vector.push_back(__item)
+          }
+          return __vector
+        }())
+      } else {
+        return .init()
+      }
+    }(), { () -> bridge.std__optional_std__vector_RouteSpan__ in
+      if let __unwrappedValue = spans {
+        return bridge.create_std__optional_std__vector_RouteSpan__({ () -> bridge.std__vector_RouteSpan_ in
+          var __vector = bridge.create_std__vector_RouteSpan_(__unwrappedValue.count)
           for __item in __unwrappedValue {
             __vector.push_back(__item)
           }
@@ -133,6 +145,18 @@ public extension MapRoute {
     return { () -> [Double]? in
       if bridge.has_value_std__optional_std__vector_double__(self.__dashPattern) {
         let __unwrapped = bridge.get_std__optional_std__vector_double__(self.__dashPattern)
+        return __unwrapped.map({ __item in __item })
+      } else {
+        return nil
+      }
+    }()
+  }
+  
+  @inline(__always)
+  var spans: [RouteSpan]? {
+    return { () -> [RouteSpan]? in
+      if bridge.has_value_std__optional_std__vector_RouteSpan__(self.__spans) {
+        let __unwrapped = bridge.get_std__optional_std__vector_RouteSpan__(self.__spans)
         return __unwrapped.map({ __item in __item })
       } else {
         return nil

@@ -60,6 +60,13 @@ export interface RouteDrag {
   preview?: DragPreview;
 }
 
+export interface RouteSpan {
+  /** Start position as a coordinate index. A fraction starts the span inside that segment. */
+  from: number;
+  /** Hex RGB or RGBA, with a leading #. */
+  strokeColor: string;
+}
+
 export interface RouteAppearance {
   /** Hex RGB or RGBA, with a leading #. */
   strokeColor?: string;
@@ -68,15 +75,38 @@ export interface RouteAppearance {
   zIndex?: number;
   /** Alternating dash and gap lengths in display points. Omitted draws a solid line. */
   dashPattern?: number[];
+  /**
+   * Each span colors the route from its `from` to the next span's `from`, or to the end.
+   * Before the first span the route uses `strokeColor`. Not allowed together with `dashPattern`.
+   */
+  spans?: RouteSpan[];
   /** A long press on this route draws a preview from each anchor to the pin. */
   drag?: RouteDrag;
 }
 
-export interface MapRoute extends RouteAppearance {
-  id: string;
-  coordinates: Coordinate[];
+export interface RouteStyle extends RouteAppearance {
   /** Tap radius in display points. Zero or omitted disables route hits. */
   hitSlop?: number;
+}
+
+export interface MapRoute extends RouteStyle {
+  id: string;
+  coordinates: Coordinate[];
+}
+
+export interface RouteRestyle {
+  id: string;
+  style: RouteStyle;
+}
+
+export interface RouteChanges {
+  /** New routes and routes with new geometry, with their full style. */
+  set: MapRoute[];
+  /** Existing routes whose style changed. `style` replaces the whole stored style. */
+  restyle: RouteRestyle[];
+  remove: string[];
+  /** Every route ID in input order. Sent only when the order changed. */
+  order?: string[];
 }
 
 export type MapProvider = 'apple' | 'google';
@@ -193,7 +223,6 @@ export interface InitialFit {
 
 export interface MapSurfaceProps extends HybridViewProps {
   markers: MapMarker[];
-  routes: MapRoute[];
   provider: MapProvider;
   options?: MapOptions;
   /** Read when the map is created. */
@@ -233,6 +262,8 @@ export interface MapSurfaceMethods extends HybridViewMethods {
   /** Opens this marker's callout and closes any other. Rejects for an unknown ID. */
   showCallout(markerId: string): Promise<void>;
   hideCallout(): Promise<void>;
+  /** Private: called by the MapSurface wrapper. */
+  applyRouteChanges(changes: RouteChanges): void;
 }
 
 export type MapSurface = HybridView<MapSurfaceProps, MapSurfaceMethods>;

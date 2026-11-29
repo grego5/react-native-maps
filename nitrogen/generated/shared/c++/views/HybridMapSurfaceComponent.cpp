@@ -22,7 +22,6 @@ namespace margelo::nitro::mapssession::views {
                                                const react::RawProps& rawProps):
     react::ViewProps(context, sourceProps, rawProps, filterObjectKeys),
     markers(nitro::ReactProp<std::vector<MapMarker>>::fromRawValue("MapSurface", "markers", rawProps, sourceProps.markers)),
-    routes(nitro::ReactProp<std::vector<MapRoute>>::fromRawValue("MapSurface", "routes", rawProps, sourceProps.routes)),
     provider(nitro::ReactProp<MapProvider>::fromRawValue("MapSurface", "provider", rawProps, sourceProps.provider)),
     options(nitro::ReactProp<std::optional<MapOptions>>::fromRawValue("MapSurface", "options", rawProps, sourceProps.options)),
     initialCamera(nitro::ReactProp<std::optional<InitialCamera>>::fromRawValue("MapSurface", "initialCamera", rawProps, sourceProps.initialCamera)),
@@ -47,7 +46,6 @@ namespace margelo::nitro::mapssession::views {
   bool HybridMapSurfaceProps::filterObjectKeys(const std::string& propName) {
     switch (hashString(propName)) {
       case hashString("markers"): return true;
-      case hashString("routes"): return true;
       case hashString("provider"): return true;
       case hashString("options"): return true;
       case hashString("initialCamera"): return true;

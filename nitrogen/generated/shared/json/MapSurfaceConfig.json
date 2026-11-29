@@ -5,7 +5,6 @@
   "directEventTypes": {},
   "validAttributes": {
     "markers": true,
-    "routes": true,
     "provider": true,
     "options": true,
     "initialCamera": true,
