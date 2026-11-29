@@ -36,7 +36,11 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
   private var currentProvider: MapProvider?
   private var optionsDirty = true
   private var markersDirty = true
-  private var routesDirty = true
+  private let routeStore = RouteStore()
+  /// Set when the presenter needs every stored route, after it is created.
+  private var routesNeedFull = true
+  /// The wrapper sends a full route change on each new ref; readiness waits for it.
+  private var routesReceived = false
   private var pendingMarkerRefresh: CADisplayLink?
   private var hasFeatures = false
   /// The initial camera read at presenter creation, until the first nonempty layout applies it.
@@ -49,9 +53,6 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
 
   var markers: [MapMarker] = [] {
     didSet { markersDirty = true }
-  }
-  var routes: [MapRoute] = [] {
-    didSet { routesDirty = true }
   }
   var provider: MapProvider = .apple
   var options: MapOptions? {
@@ -162,31 +163,44 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
         presenter.apply(options)
       }
       let hadMarkersChange = markersDirty
-      let hadRoutesChange = routesDirty
       if hadMarkersChange {
         markersDirty = false
         cancelScheduledMarkerRefresh()
         presenter.applyMarkers(markers)
       }
-      if hadRoutesChange {
-        routesDirty = false
-        presenter.applyRoutes(routes)
+      if routesNeedFull {
+        routesNeedFull = false
+        let delta = routeStore.full()
+        presenter.applyRouteChanges(delta)
+        drag?.commitRoutes(delta, routes: routeStore.routes)
       }
-      if hadMarkersChange || hadRoutesChange {
-        drag?.commitFeatures(
-          markers: hadMarkersChange ? markers : nil,
-          routes: hadRoutesChange ? routes : nil,
-          geometryChanged: hadMarkersChange || didInitialCamera,
-          radiusChanged: radiusChanged
-        )
+      if hadMarkersChange {
+        drag?.commitFeatures(markers: markers)
       } else if didInitialCamera {
         drag?.geometryChanged(viewportChanged: false)
       } else if radiusChanged {
         drag?.dropRadiusChanged()
       }
-      hasFeatures = true
+      if routesReceived { hasFeatures = true }
     }
     signalReady()
+  }
+
+  private func receiveRouteChanges(_ changes: RouteChanges) {
+    guard !dropped else { return }
+    let delta = routeStore.apply(changes)
+    if let presenter, !routesNeedFull {
+      presenter.applyRouteChanges(delta)
+      drag?.commitRoutes(delta, routes: routeStore.routes)
+    }
+    if !routesReceived {
+      routesReceived = true
+      updatePresentation()
+    }
+  }
+
+  func applyRouteChanges(changes: RouteChanges) throws {
+    DispatchQueue.main.async { [weak self] in self?.receiveRouteChanges(changes) }
   }
 
   private func scheduleMarkerRefresh() {
@@ -280,7 +294,7 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     drag = nil
     optionsDirty = true
     markersDirty = true
-    routesDirty = true
+    routesNeedFull = true
     hasFeatures = false
     pendingInitialCamera = nil
     let snapshots = pendingSnapshots.values
@@ -316,7 +330,8 @@ final class HybridMapSurface: HybridMapSurfaceSpec {
     onDrag = nil
     onCameraMove = nil
     markers = []
-    routes = []
+    routeStore.removeAll()
+    routesReceived = false
   }
 
   private func requirePresenter() throws -> any MapPresenter {

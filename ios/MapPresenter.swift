@@ -29,7 +29,8 @@ protocol MapPresenter: AnyObject {
 
   func apply(_ options: MapOptions?)
   func applyMarkers(_ specs: [MapMarker])
-  func applyRoutes(_ specs: [MapRoute])
+  /// Applies one route delta. `geometry` entries set the path and full style; `restyled` entries diff style fields.
+  func applyRouteChanges(_ delta: RouteDelta)
   func clearFeatures()
   /// Opens the marker's callout through the SDK selection, closing any other. Throws `unknownMarker`.
   func showCallout(_ id: String) throws

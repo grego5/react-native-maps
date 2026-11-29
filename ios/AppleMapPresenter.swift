@@ -32,10 +32,10 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   private var markerOrder: [String] = []
   private var lines = [String: MKPolyline]()
   private var hiddenDragLine: MKPolyline?
-  private var routeSpecsById = [String: MapRoute]()
+  /// Routes in draw order, for snapshots.
   private var orderedRouteSpecs: [MapRoute] = []
-  private typealias RouteStyle = (color: UIColor, width: CGFloat, dash: [NSNumber]?)
-  private var routeStyles = [ObjectIdentifier: RouteStyle]()
+  private typealias LineStyle = (color: UIColor, width: CGFloat, dash: [NSNumber]?)
+  private var routeStyles = [ObjectIdentifier: LineStyle]()
   private var snapshotters = [UUID: MKMapSnapshotter]()
   private var rendered = false
   private var closed = false
@@ -180,69 +180,72 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     view.isHidden = false
   }
 
-  func applyRoutes(_ input: [MapRoute]) {
-    let specs = orderedRoutes(input)
-    var nextSpecsById = [String: MapRoute](minimumCapacity: specs.count)
-    for spec in specs { nextSpecsById[spec.id] = spec }
-    let previous = routeSpecsById
-    let oldOrder = orderedRouteSpecs.compactMap { nextSpecsById[$0.id] != nil ? $0.id : nil }
-    let newOrder = specs.compactMap { lines[$0.id] != nil ? $0.id : nil }
+  func applyRouteChanges(_ delta: RouteDelta) {
     var currentOverlays = map.overlays(in: .aboveRoads)
-    if oldOrder != newOrder && !lines.isEmpty {
-      let allLines = Array(lines.values)
-      let removedIds = Set(allLines.map(ObjectIdentifier.init))
-      map.removeOverlays(allLines)
-      currentOverlays.removeAll { removedIds.contains(ObjectIdentifier($0)) }
+    for id in delta.removed {
+      guard let removed = lines.removeValue(forKey: id) else { continue }
+      let key = ObjectIdentifier(removed)
+      routeStyles.removeValue(forKey: key)
+      map.removeOverlay(removed)
+      currentOverlays.removeAll { ObjectIdentifier($0) == key }
     }
-    if !lines.isEmpty {
-      for id in lines.keys.filter({ nextSpecsById[$0] == nil }) {
-        if let removed = lines.removeValue(forKey: id) {
-          let removedKey = ObjectIdentifier(removed)
-          routeStyles.removeValue(forKey: removedKey)
-          map.removeOverlay(removed)
-          currentOverlays.removeAll { ObjectIdentifier($0) == removedKey }
-        }
+
+    var changed = [String: MapRoute]()
+    for (_, route) in delta.geometry {
+      changed[route.id] = route
+      let points = route.coordinates.map(\.location)
+      let line = MKPolyline(coordinates: points, count: points.count)
+      routeStyles[ObjectIdentifier(line)] = lineStyle(route)
+      // A new line is placed by the `ranked` step, which every added ID produces.
+      guard let old = lines.updateValue(line, forKey: route.id) else { continue }
+      routeStyles.removeValue(forKey: ObjectIdentifier(old))
+      if let index = levelIndex(old, in: currentOverlays) {
+        map.insertOverlay(line, at: index, level: .aboveRoads)
+        currentOverlays.insert(line, at: index)
+        map.removeOverlay(old)
+        currentOverlays.remove(at: index + 1)
       }
     }
 
-    var previousLine: MKPolyline?
-    for spec in specs {
-      let old = lines[spec.id]
-      if let old, let oldSpec = previous[spec.id],
-         sameRouteGeometry(oldSpec.coordinates, spec.coordinates) {
-        if oldSpec.strokeColor != spec.strokeColor || oldSpec.strokeWidth != spec.strokeWidth ||
-            oldSpec.dashPattern != spec.dashPattern {
-          let style = routeStyle(spec)
-          routeStyles[ObjectIdentifier(old)] = style
-          if let renderer = map.renderer(for: old) as? MKPolylineRenderer {
-            applyStyle(style, to: renderer)
-            renderer.setNeedsDisplay()
-          }
-        }
-        insertIfNeeded(old, after: previousLine, before: nil, overlays: &currentOverlays)
-        previousLine = old
-      } else {
-        let points = spec.coordinates.map(\.location)
-        let line = MKPolyline(coordinates: points, count: points.count)
-        lines[spec.id] = line
-        routeStyles[ObjectIdentifier(line)] = routeStyle(spec)
-        if let old { routeStyles.removeValue(forKey: ObjectIdentifier(old)) }
-        if let old, let index = levelIndex(old, in: currentOverlays) {
-          map.insertOverlay(line, at: index, level: .aboveRoads)
-          currentOverlays.insert(line, at: index)
-          map.removeOverlay(old)
-          currentOverlays.remove(at: index + 1)
-        } else {
-          let firstKept = previousLine == nil
-            ? specs.lazy.compactMap { self.lines[$0.id] }.first { self.levelIndex($0, in: currentOverlays) != nil }
-            : nil
-          insertIfNeeded(line, after: previousLine, before: firstKept, overlays: &currentOverlays)
-        }
-        previousLine = line
+    for (old, route) in delta.restyled {
+      changed[route.id] = route
+      guard let line = lines[route.id],
+            old.strokeColor != route.strokeColor || old.strokeWidth != route.strokeWidth ||
+              old.dashPattern != route.dashPattern else { continue }
+      let style = lineStyle(route)
+      routeStyles[ObjectIdentifier(line)] = style
+      if let renderer = map.renderer(for: line) as? MKPolylineRenderer {
+        applyStyle(style, to: renderer)
+        renderer.setNeedsDisplay()
       }
     }
-    routeSpecsById = nextSpecsById
-    orderedRouteSpecs = specs
+
+    guard let ranked = delta.ranked else {
+      if !changed.isEmpty {
+        for index in orderedRouteSpecs.indices {
+          if let route = changed[orderedRouteSpecs[index].id] { orderedRouteSpecs[index] = route }
+        }
+      }
+      return
+    }
+    let rankedLines = ranked.compactMap { lines[$0.id] }
+    let routeLines = Set(rankedLines.map(ObjectIdentifier.init))
+    let placedOrder = currentOverlays.lazy.map { ObjectIdentifier($0 as AnyObject) }.filter(routeLines.contains)
+    let placed = Set(placedOrder)
+    let targetOrder = rankedLines.lazy.map(ObjectIdentifier.init).filter(placed.contains)
+    if !placedOrder.elementsEqual(targetOrder) {
+      map.removeOverlays(rankedLines.filter { placed.contains(ObjectIdentifier($0)) })
+      currentOverlays.removeAll { placed.contains(ObjectIdentifier($0 as AnyObject)) }
+    }
+    var previousLine: MKPolyline?
+    for (index, line) in rankedLines.enumerated() {
+      let following = previousLine == nil
+        ? rankedLines[(index + 1)...].first { self.levelIndex($0, in: currentOverlays) != nil }
+        : nil
+      insertIfNeeded(line, after: previousLine, before: following, overlays: &currentOverlays)
+      previousLine = line
+    }
+    orderedRouteSpecs = ranked
   }
 
   var flatNorthUp: Bool { map.camera.heading == 0 && map.camera.pitch == 0 }
@@ -317,7 +320,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     openCalloutMarkerId = nil
     calloutOpenedAt = 0
     lines.removeAll()
-    routeSpecsById.removeAll()
     orderedRouteSpecs.removeAll()
     routeStyles.removeAll()
   }
@@ -498,11 +500,11 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     return renderer
   }
 
-  private func routeStyle(_ spec: MapRoute) -> RouteStyle {
+  private func lineStyle(_ spec: MapRoute) -> LineStyle {
     (spec.lineColor, spec.lineWidth, spec.lineDash?.map { NSNumber(value: Double($0)) })
   }
 
-  private func applyStyle(_ style: RouteStyle, to renderer: MKPolylineRenderer) {
+  private func applyStyle(_ style: LineStyle, to renderer: MKPolylineRenderer) {
     renderer.strokeColor = style.color
     renderer.lineWidth = style.width
     renderer.lineDashPattern = style.dash

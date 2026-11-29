@@ -175,55 +175,46 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     presenter.view.addSubview(overlay)
   }
 
-  func commitFeatures(
-    markers: [MapMarker]? = nil,
-    routes: [MapRoute]? = nil,
-    geometryChanged: Bool = false,
-    radiusChanged: Bool = false
-  ) {
-    if let markers {
-      self.markers = markers
-      markersById.removeAll(keepingCapacity: true)
-      for marker in markers {
-        if markersById[marker.id] == nil { markersById[marker.id] = marker }
-      }
-      acceptedRouteIds = nil
+  func commitFeatures(markers: [MapMarker]) {
+    self.markers = markers
+    markersById.removeAll(keepingCapacity: true)
+    for marker in markers {
+      if markersById[marker.id] == nil { markersById[marker.id] = marker }
     }
-
-    if let routes {
-      self.routes = routes
-      routesById.removeAll(keepingCapacity: true)
-      for route in routes { routesById[route.id] = route }
-      acceptedRouteIds = nil
-      let previousImages = routePreviewImages
-      var nextImages: Set<MarkerImages.Key> = []
-      for route in routes {
-        if let image = route.drag?.preview?.image { nextImages.insert(MarkerImages.Key(image)) }
-        if let hoverImage = route.drag?.preview?.hoverImage { nextImages.insert(MarkerImages.Key(hoverImage)) }
-      }
-      routePreviewImages = nextImages
-      for key in previousImages where !routePreviewImages.contains(key) { releaseUnusedPreviewImage(key) }
-      for key in routePreviewImages where !previousImages.contains(key) { preparePreviewImage(key) }
-    }
+    acceptedRouteIds = nil
 
     guard let drag = active else { return }
     if let route = drag.route {
-      guard let updated = routesById[route.id],
-            updated.drag?.anchorMarkerIds == route.drag?.anchorMarkerIds,
-            sameRouteGeometry(updated.coordinates, route.coordinates),
-            updated.strokeWidth == route.strokeWidth, updated.strokeColor == route.strokeColor,
-            updated.zIndex == route.zIndex, updated.dashPattern == route.dashPattern,
-            samePreview(updated.drag?.preview, route.drag?.preview),
-            let anchors = resolveAnchors(updated), sameRouteGeometry(anchors, drag.anchors) else {
+      // Route changes cancel in `commitRoutes`; a marker-anchored drag cancels when an anchor moves.
+      guard let anchors = resolveAnchors(route), sameRouteGeometry(anchors, drag.anchors) else {
         cancel()
         return
       }
     }
+    drag.dropCandidates = nil
+    updateHover()
+  }
 
-    let invalidateCandidates = markers != nil || geometryChanged
-    if invalidateCandidates { drag.dropCandidates = nil }
-    if invalidateCandidates || radiusChanged {
-      updateHover()
+  /// `routes` is every route in input order after `delta`.
+  func commitRoutes(_ delta: RouteDelta, routes: [MapRoute]) {
+    self.routes = routes
+    routesById.removeAll(keepingCapacity: true)
+    for route in routes { routesById[route.id] = route }
+    acceptedRouteIds = nil
+    let previousImages = routePreviewImages
+    var nextImages: Set<MarkerImages.Key> = []
+    for route in routes {
+      if let image = route.drag?.preview?.image { nextImages.insert(MarkerImages.Key(image)) }
+      if let hoverImage = route.drag?.preview?.hoverImage { nextImages.insert(MarkerImages.Key(hoverImage)) }
+    }
+    routePreviewImages = nextImages
+    for key in previousImages where !routePreviewImages.contains(key) { releaseUnusedPreviewImage(key) }
+    for key in routePreviewImages where !previousImages.contains(key) { preparePreviewImage(key) }
+
+    guard let id = active?.route?.id else { return }
+    if delta.removed.contains(id) || delta.geometry.contains(where: { $0.new.id == id })
+        || delta.restyled.contains(where: { $0.new.id == id }) {
+      cancel()
     }
   }
 
@@ -546,21 +537,6 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     }
   }
 
-  private func samePreview(_ a: DragPreview?, _ b: DragPreview?) -> Bool {
-    switch (a, b) {
-    case (nil, nil): return true
-    case let (a?, b?):
-      return a.style == b.style &&
-        a.strokeColor == b.strokeColor && a.strokeWidth == b.strokeWidth && a.dashPattern == b.dashPattern &&
-        a.offset?.x == b.offset?.x && a.offset?.y == b.offset?.y &&
-        a.anchor?.x == b.anchor?.x && a.anchor?.y == b.anchor?.y &&
-        a.hoverAnchor?.x == b.hoverAnchor?.x && a.hoverAnchor?.y == b.hoverAnchor?.y &&
-        a.image.map(MarkerImages.Key.init) == b.image.map(MarkerImages.Key.init) &&
-        a.hoverImage.map(MarkerImages.Key.init) == b.hoverImage.map(MarkerImages.Key.init)
-    default: return false
-    }
-  }
-
   private func scheduleDraw() {
     guard pendingDraw == nil else { return }
     let link = CADisplayLink(target: self, selector: #selector(drawOnDisplay(_:)))
@@ -576,7 +552,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
 
   private func startCord(_ route: MapRoute, press: CGPoint, target: CGPoint, presenter: any MapPresenter) -> Cord? {
     guard let preview = route.drag?.preview, preview.style == .peel,
-          presenter.flatNorthUp, route.dashPattern == nil, route.lineColor.cgColor.alpha == 1 else { return nil }
+          presenter.flatNorthUp, route.dashPattern == nil, route.spans?.isEmpty != false, route.lineColor.cgColor.alpha == 1 else { return nil }
     let points = route.coordinates.map { presenter.project($0.location) }
     guard !points.isEmpty else { return nil }
     guard let bridge = PeelDragBridge(

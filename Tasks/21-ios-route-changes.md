@@ -2,7 +2,7 @@
 
 [Back to TASKS.md](../TASKS.md)
 
-Status: Planned
+Status: Implemented; iOS builds and simulator checks not run (no Mac).
 
 ## Objective
 

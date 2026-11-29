@@ -104,46 +104,52 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     }
   }
 
-  func applyRoutes(_ specs: [MapRoute]) {
-    var nextSpecsById = [String: MapRoute](minimumCapacity: specs.count)
-    for spec in specs { nextSpecsById[spec.id] = spec }
-    let previous = routeSpecsById
-    if !lines.isEmpty {
-      for id in lines.keys.filter({ nextSpecsById[$0] == nil }) {
-        lines.removeValue(forKey: id)?.map = nil
-        dashedRoutes.remove(id)
-      }
+  func applyRouteChanges(_ delta: RouteDelta) {
+    for id in delta.removed {
+      lines.removeValue(forKey: id)?.map = nil
+      routeSpecsById.removeValue(forKey: id)
+      dashedRoutes.remove(id)
     }
-    for (index, spec) in orderedRoutes(specs).enumerated() {
-      let line = lines[spec.id] ?? GMSPolyline()
-      let old = previous[spec.id]
-      let sameGeometry = old.map { sameRouteGeometry($0.coordinates, spec.coordinates) } == true
-      if !sameGeometry {
-        let path = GMSMutablePath()
-        for coordinate in spec.coordinates { path.add(coordinate.location) }
-        line.path = path
-      }
-      let rank = Int32(index)
-      if line.zIndex != rank { line.zIndex = rank }
-      if old?.strokeColor != spec.strokeColor || lines[spec.id] == nil {
-        line.strokeColor = spec.lineColor
-      }
-      if line.strokeWidth != spec.lineWidth { line.strokeWidth = spec.lineWidth }
-      if lines[spec.id] == nil {
+    for (_, route) in delta.geometry {
+      let existing = lines[route.id]
+      let line = existing ?? GMSPolyline()
+      let path = GMSMutablePath()
+      for coordinate in route.coordinates { path.add(coordinate.location) }
+      line.path = path
+      line.strokeColor = route.lineColor
+      line.strokeWidth = route.lineWidth
+      routeSpecsById[route.id] = route
+      applyLinePattern(route, to: line)
+      if existing == nil {
         line.map = map
-        lines[spec.id] = line
-      }
-      if spec.dashPattern != nil {
-        dashedRoutes.insert(spec.id)
-        if old?.dashPattern != spec.dashPattern || old?.strokeColor != spec.strokeColor || line.spans == nil ||
-            !sameGeometry {
-          applyDashes(spec, to: line)
-        }
-      } else if dashedRoutes.remove(spec.id) != nil {
-        line.spans = nil
+        lines[route.id] = line
       }
     }
-    routeSpecsById = nextSpecsById
+    for (old, route) in delta.restyled {
+      routeSpecsById[route.id] = route
+      guard let line = lines[route.id] else { continue }
+      if old.strokeColor != route.strokeColor { line.strokeColor = route.lineColor }
+      if old.strokeWidth != route.strokeWidth { line.strokeWidth = route.lineWidth }
+      if old.dashPattern != route.dashPattern || old.strokeColor != route.strokeColor {
+        applyLinePattern(route, to: line)
+      }
+    }
+    if let ranked = delta.ranked {
+      for (index, route) in ranked.enumerated() {
+        let rank = Int32(index)
+        if let line = lines[route.id], line.zIndex != rank { line.zIndex = rank }
+      }
+    }
+  }
+
+  /// Dashes for a dashed route; clears spans when the route is solid.
+  private func applyLinePattern(_ route: MapRoute, to line: GMSPolyline) {
+    if route.dashPattern != nil {
+      dashedRoutes.insert(route.id)
+      applyDashes(route, to: line)
+    } else if dashedRoutes.remove(route.id) != nil {
+      line.spans = nil
+    }
   }
 
   var flatNorthUp: Bool { map.camera.bearing == 0 && map.camera.viewingAngle == 0 }
