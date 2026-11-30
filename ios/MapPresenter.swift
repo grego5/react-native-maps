@@ -12,8 +12,9 @@ protocol MapPresenter: AnyObject {
   /// True once, shortly after the SDK selected a point of interest, so the tap recognizer skips that touch.
   func consumePOITap() -> Bool
   func marker(at point: CGPoint) -> (id: String, coordinate: CLLocationCoordinate2D)?
-  /// Closes the marker's callout if it was already open prior to the current tap.
-  func toggleCalloutIfOpen(_ id: String)
+  /// A recognizer tap on `markerId`, or on the map or a POI when nil. A tap on the open callout's marker closes
+  /// it; any other tap ends an open callout the SDK never selected, since no deselection will report it.
+  func calloutTapped(_ markerId: String?)
   func suspendCameraGestures() -> () -> Void
   /// Called by the SDK; `MapDragGesture` owns it and forwards one `.start` per `.idle`.
   var onCamera: ((MapCameraPhase) -> Void)? { get set }
@@ -21,7 +22,8 @@ protocol MapPresenter: AnyObject {
   var flatNorthUp: Bool { get }
   func hideDraggedRoute(_ id: String)
   func restoreDraggedRoute(_ id: String)
-  /// Base icon size in display points for drop-target hit testing.
+  /// Base icon size in display points for drop-target hit testing; nil while the marker waits for its first
+  /// image result and is not drawn.
   func markerIconSize(for id: String) -> CGSize?
   /// Sets the currently hovered markers and the active drag's fallback `hoverImage` / `hoverAnchor` (empty clears hover).
   func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?, fallbackAnchor: CGPoint?)
@@ -40,7 +42,6 @@ protocol MapPresenter: AnyObject {
   func moveCamera(_ center: CLLocationCoordinate2D, zoom: Double, duration: Double)
   func project(_ coordinate: CLLocationCoordinate2D) -> CGPoint
   func unproject(_ point: CGPoint) -> CLLocationCoordinate2D
-  /// `routes` are the current routes in draw order, for providers that draw them into the image.
   func snapshot(_ complete: @escaping (Result<UIImage, Error>) -> Void) throws
   func close()
 }
@@ -52,7 +53,7 @@ extension MapPresenter {
 
   func marker(at point: CGPoint) -> (id: String, coordinate: CLLocationCoordinate2D)? { nil }
 
-  func toggleCalloutIfOpen(_ id: String) {}
+  func calloutTapped(_ markerId: String?) {}
 }
 
 enum MapSurfaceError: LocalizedError {

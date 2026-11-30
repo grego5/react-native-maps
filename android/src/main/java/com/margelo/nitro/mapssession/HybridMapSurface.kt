@@ -8,6 +8,7 @@ import android.graphics.Point
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.SizeF
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -78,6 +79,8 @@ class HybridMapSurface @JvmOverloads constructor(
     var bitmap: Bitmap? = null,
     var hoverIconRequest: IconRequest? = null,
     var hoverBitmap: Bitmap? = null,
+    /** False until the first image result for a marker created with an image, so it never shows the default pin first. */
+    var shown: Boolean = false,
   )
   private val markerRecords = mutableMapOf<String, MarkerRecord>()
   private var hoveredMarkerIds = HashSet<String>()
@@ -179,8 +182,17 @@ class HybridMapSurface @JvmOverloads constructor(
       }
       liveMap.uiSettings.isMapToolbarEnabled = false
       applyInitialFit()
-      liveMap.setOnMapClickListener { coordinate -> reportTap(liveMap, coordinate, null) }
-      liveMap.setOnPoiClickListener { poi -> reportPoi(liveMap, poi) }
+      liveMap.setOnMapClickListener { coordinate ->
+        if (!isCurrent(liveMap)) return@setOnMapClickListener
+        cancelWaitingCallout()
+        reportTap(liveMap, coordinate, null)
+      }
+      liveMap.setOnPoiClickListener { poi ->
+        if (!isCurrent(liveMap)) return@setOnPoiClickListener
+        // Closed here rather than relying on the SDK to close an info window on a POI tap.
+        closeCallout()
+        reportPoi(poi)
+      }
       liveMap.setOnInfoWindowCloseListener { marker ->
         (marker.tag as? String)?.let(::notifyCalloutClosed)
       }
@@ -197,6 +209,9 @@ class HybridMapSurface @JvmOverloads constructor(
             openCalloutMarkerId = id
             marker.showInfoWindow()
           }
+        } else {
+          // Consuming the click also skips the SDK closing another marker's window.
+          closeCallout()
         }
         // Consumed so the SDK does not move the camera; the info window is toggled above instead.
         true
@@ -370,11 +385,13 @@ class HybridMapSurface @JvmOverloads constructor(
     val anchor = marker.anchor ?: DEFAULT_ANCHOR
     val existing = markerRecords[marker.id]
     val record = existing ?: liveMap.addMarker(
-      MarkerOptions().position(position).title(marker.title).snippet(marker.description),
+      MarkerOptions().position(position).title(marker.title).snippet(marker.description)
+        .visible(marker.image == null),
     )?.let { handle ->
       handle.tag = marker.id
       handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-      MarkerRecord(handle, position, anchor, marker.hoverAnchor).also { markerRecords[marker.id] = it }
+      MarkerRecord(handle, position, anchor, marker.hoverAnchor, shown = marker.image == null)
+        .also { markerRecords[marker.id] = it }
     } ?: return
     if (existing != null) {
       val native = record.handle
@@ -382,8 +399,14 @@ class HybridMapSurface @JvmOverloads constructor(
         record.position = position
         native.position = position
       }
-      if (native.title != marker.title) native.title = marker.title
-      if (native.snippet != marker.description) native.snippet = marker.description
+      val titleChanged = native.title != marker.title
+      val snippetChanged = native.snippet != marker.description
+      if (titleChanged) native.title = marker.title
+      if (snippetChanged) native.snippet = marker.description
+      // The SDK draws an open info window once, so a changed one is redrawn, or closed with its title.
+      if ((titleChanged || snippetChanged) && openCalloutMarkerId == marker.id) {
+        if (marker.title == null) closeCallout() else if (record.shown) native.showInfoWindow()
+      }
       val anchorChanged = record.anchor != anchor
       val hoverAnchorChanged = record.hoverAnchor != marker.hoverAnchor
       if (anchorChanged) record.anchor = anchor
@@ -540,13 +563,17 @@ class HybridMapSurface @JvmOverloads constructor(
       if (index % 2 == 0) Dash(pixels) else Gap(pixels)
     }
 
-  /** Keeps the current icon until the new image loads, so a swap never shows the SDK's default pin in between. */
+  /**
+   * Keeps the current icon until the new image loads, so a swap never shows the SDK's default pin in between.
+   * A new marker stays hidden until its first result; a failed load shows the default pin.
+   */
   private fun updateMarkerIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
     if (record.iconRequest?.source == source) return
     if (source == null) {
       record.iconRequest = null
       record.bitmap = null
       applyMarkerIcon(id, record)
+      showMarker(id, record)
       return
     }
     val request = IconRequest(source)
@@ -558,8 +585,25 @@ class HybridMapSurface @JvmOverloads constructor(
       if (live.iconRequest !== request) return@load
       live.bitmap = result.getOrNull()
       current.applyMarkerIcon(id, live)
+      current.showMarker(id, live)
       if (!current.applyingMarkers) current.scheduleIconRefresh()
     }
+  }
+
+  private fun showMarker(id: String, record: MarkerRecord) {
+    if (record.shown) return
+    record.shown = true
+    record.handle.isVisible = true
+    if (openCalloutMarkerId == id) record.handle.showInfoWindow()
+  }
+
+  /** The base icon's size in display points, or null while the marker is hidden. */
+  private fun markerIconSize(id: String): SizeF? {
+    val record = markerRecords[id]?.takeIf { it.shown } ?: return null
+    val bitmap = record.bitmap
+      ?: return SizeF(DropTargets.DEFAULT_PIN_WIDTH.toFloat(), DropTargets.DEFAULT_PIN_HEIGHT.toFloat())
+    val density = host?.resources?.displayMetrics?.density ?: return null
+    return SizeF(bitmap.width / density, bitmap.height / density)
   }
 
   private fun updateMarkerHoverIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
@@ -582,15 +626,32 @@ class HybridMapSurface @JvmOverloads constructor(
     }
   }
 
+  /** True while `liveMap` is this attached surface's map, so its SDK callbacks still apply. */
+  private fun isCurrent(liveMap: GoogleMap): Boolean = attached && map === liveMap && !dropped
+
   private fun reportTap(liveMap: GoogleMap, coordinate: LatLng, markerId: String?) {
-    if (!attached || map !== liveMap || dropped || onTap == null) return
+    if (!isCurrent(liveMap) || onTap == null) return
     host?.drag?.mapTapped(coordinate.toCoordinate(), markerId)
   }
 
-  private fun reportPoi(liveMap: GoogleMap, poi: PointOfInterest) {
+  /** Called only for the current map. */
+  private fun reportPoi(poi: PointOfInterest) {
     val emit = onPoiTap ?: return
-    if (!attached || map !== liveMap || dropped || host?.drag?.isCapturing == true) return
+    if (host?.drag?.isCapturing == true) return
     emit(MapPoiTap(poi.placeId, poi.name, poi.latLng.toCoordinate()))
+  }
+
+  /** Ends a callout still waiting for its marker; the SDK closes a shown info window itself. */
+  private fun cancelWaitingCallout() {
+    val id = openCalloutMarkerId ?: return
+    if (markerRecords[id]?.shown == false) notifyCalloutClosed(id)
+  }
+
+  /** Closes the open or waiting callout. Every open path records its marker. */
+  private fun closeCallout() {
+    val id = openCalloutMarkerId ?: return
+    markerRecords[id]?.handle?.hideInfoWindow()
+    notifyCalloutClosed(id)
   }
 
   private fun <T> withMap(action: (GoogleMap) -> T): Promise<T> {
@@ -675,20 +736,19 @@ class HybridMapSurface @JvmOverloads constructor(
     if (attached && !dropped) onCalloutClose?.invoke(id)
   }
 
+  /** A hidden marker opens the callout when its first image result shows it. */
   override fun showCallout(markerId: String) = withMap {
     val record = requireNotNull(markerRecords[markerId]) { "Unknown marker" }
     val previous = openCalloutMarkerId
-    if (previous != null && previous != markerId) notifyCalloutClosed(previous)
+    if (previous != null && previous != markerId) {
+      notifyCalloutClosed(previous)
+      if (!record.shown) markerRecords[previous]?.handle?.hideInfoWindow()
+    }
     openCalloutMarkerId = markerId
-    record.handle.showInfoWindow()
+    if (record.shown) record.handle.showInfoWindow()
   }
 
-  override fun hideCallout() = withMap {
-    val openId = openCalloutMarkerId
-    markerRecords.values.firstOrNull { it.handle.isInfoWindowShown }?.handle?.hideInfoWindow()
-    if (openId != null) notifyCalloutClosed(openId)
-    Unit
-  }
+  override fun hideCallout() = withMap { closeCallout() }
 
   override fun queryFeatures(point: MapPoint, radius: Double) = withMap {
     checkNotNull(host).drag.queryFeatures(point, radius)
@@ -822,7 +882,7 @@ class HybridMapSurface @JvmOverloads constructor(
       flatNorthUp = { map?.cameraPosition?.let { it.tilt == 0f && it.bearing == 0f } == true },
       hideRoute = this@HybridMapSurface::hideRoute,
       restoreRoute = this@HybridMapSurface::restoreRoute,
-      baseMarkerBitmap = { id -> markerRecords[id]?.bitmap },
+      markerIconSize = this@HybridMapSurface::markerIconSize,
       setHoverTargets = this@HybridMapSurface::setHoverTargets,
       dispatchToMap = { event -> super.dispatchTouchEvent(event) },
       emitTap = { event -> onTap?.invoke(event) },

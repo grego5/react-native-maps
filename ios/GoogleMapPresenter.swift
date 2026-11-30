@@ -106,7 +106,8 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     state.hoverAnchor = hoverAnchor
     state.appliedAnchor = anchor
     markerStates[spec.id] = state
-    marker.map = map
+    // A marker with an image joins the map in `showMarker` on its first image result.
+    if spec.image == nil { marker.map = map }
     markers[spec.id] = marker
     updateMarkerIcon(spec.id, key: spec.image)
     updateMarkerHoverIcon(spec.id, state: state, key: spec.hoverImage)
@@ -180,7 +181,8 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   }
 
   func markerIconSize(for id: String) -> CGSize? {
-    (markerBitmaps[id] ?? defaultPinImage).size
+    guard markers[id]?.map != nil else { return nil }
+    return (markerBitmaps[id] ?? defaultPinImage).size
   }
 
   func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?, fallbackAnchor: CGPoint?) {
@@ -245,12 +247,14 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   }
 
   /// Keeps the current icon until the new image loads, so a swap never shows the SDK's default pin in between.
+  /// A new marker stays off the map until its first result; a failed load shows the default pin.
   private func updateMarkerIcon(_ id: String, key: MarkerImages.Key?) {
     guard markerIcons[id]?.key != key else { return }
     guard let key else {
       markerIcons.removeValue(forKey: id)
       markerBitmaps.removeValue(forKey: id)
       applyMarkerIcon(id)
+      showMarker(id)
       return
     }
     let request = IconRequest(key)
@@ -259,8 +263,15 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
       guard let self, self.markerIcons[id] === request else { return }
       self.markerBitmaps[id] = try? result.get()
       self.applyMarkerIcon(id)
+      self.showMarker(id)
       if !self.applyingMarkers { self.onMarkerImageLoaded?() }
     }
+  }
+
+  private func showMarker(_ id: String) {
+    guard let marker = markers[id], marker.map == nil else { return }
+    marker.map = map
+    if openCalloutMarkerId == id { map.selectedMarker = marker }
   }
 
   private func updateMarkerHoverIcon(_ id: String, state: MarkerState, key: MarkerImages.Key?) {
@@ -341,13 +352,21 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
   }
 
   func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {
+    cancelWaitingCallout()
     onSDKTap?(coordinate, coordinate, nil)
+  }
+
+  /// Ends a callout still waiting for its marker; the SDK closes a shown info window itself.
+  private func cancelWaitingCallout() {
+    if let id = openCalloutMarkerId, let marker = markers[id], marker.map == nil { notifyCalloutClosed(id) }
   }
 
   /// The SDK reports POI taps here instead of `didTapAt`, so they are never map taps.
   func setPOITapsEnabled(_ enabled: Bool) {}
 
   func mapView(_ mapView: GMSMapView, didTapPOIWithPlaceID placeID: String, name: String, location: CLLocationCoordinate2D) {
+    // Closed here rather than relying on the SDK to close an info window on a POI tap.
+    hideCallout()
     onPOITap?(MapPoiTap(placeId: placeID, name: name, coordinate: location.mapCoordinate))
   }
 
@@ -383,11 +402,12 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     }
   }
 
+  /// A marker still off the map opens the callout when its first image result adds it.
   func showCallout(_ id: String) throws {
     guard let marker = markers[id] else { throw MapSurfaceError.unknownMarker }
     if let previous = openCalloutMarkerId, previous != id { notifyCalloutClosed(previous) }
     openCalloutMarkerId = id
-    map.selectedMarker = marker
+    map.selectedMarker = marker.map == nil ? nil : marker
   }
 
   func hideCallout() {

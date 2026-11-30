@@ -11,6 +11,7 @@ import android.graphics.PointF
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.SizeF
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.View
@@ -28,7 +29,8 @@ internal class SurfaceDrag(
   private val flatNorthUp: () -> Boolean,
   private val hideRoute: (String) -> Unit,
   private val restoreRoute: (String) -> Unit,
-  private val baseMarkerBitmap: (String) -> Bitmap?,
+  /** The base icon's size in display points, or null while the marker is hidden. */
+  private val markerIconSize: (String) -> SizeF?,
   private val setHoverTargets: (Set<String>, Bitmap?, MapPoint?) -> Unit,
   private val emitTap: (MapTap) -> Unit,
 ) {
@@ -658,18 +660,16 @@ internal class SurfaceDrag(
     val candidates = mutableListOf<DropTargets.Candidate>()
     for ((index, marker) in markers.values.withIndex()) {
       if (marker.dropTarget != true) continue
+      val size = markerIconSize(marker.id) ?: continue
       val projected = proj.toScreenLocation(LatLng(marker.coordinate.latitude, marker.coordinate.longitude))
-      val bitmap = baseMarkerBitmap(marker.id)
-      val widthDp = bitmap?.let { it.width / density.toDouble() } ?: DropTargets.DEFAULT_PIN_WIDTH
-      val heightDp = bitmap?.let { it.height / density.toDouble() } ?: DropTargets.DEFAULT_PIN_HEIGHT
       val anchor = marker.anchor
       candidates.add(
         DropTargets.Candidate(
           id = marker.id,
           x = projected.x / density.toDouble(),
           y = projected.y / density.toDouble(),
-          width = widthDp,
-          height = heightDp,
+          width = size.width.toDouble(),
+          height = size.height.toDouble(),
           anchorX = anchor?.x ?: 0.5,
           anchorY = anchor?.y ?: 1.0,
           zIndex = marker.zIndex ?: 0.0,

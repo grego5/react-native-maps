@@ -278,9 +278,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     guard let presenter else { return }
     let point = gesture.location(in: presenter.view)
     let marker = presenter.marker(at: point)
-    if let id = marker?.id {
-      presenter.toggleCalloutIfOpen(id)
-    }
+    presenter.calloutTapped(marker?.id)
     // MapKit selects a point of interest during the same touch; wait one main-queue turn so a
     // POI selection can claim the tap instead of it also becoming a map tap.
     DispatchQueue.main.async { [weak self, weak presenter] in
@@ -682,11 +680,11 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private func buildDropCandidates(presenter: any MapPresenter) -> [DropTargets.Candidate] {
     var candidates: [DropTargets.Candidate] = []
     for (index, id) in markerStore.order.enumerated() {
-      guard let marker = markerStore.byId[id], marker.dropTarget else { continue }
+      guard let marker = markerStore.byId[id], marker.dropTarget,
+            let size = presenter.markerIconSize(for: marker.id) else { continue }
       let projected = presenter.project(marker.coordinate)
-      let size = presenter.markerIconSize(for: marker.id)
-      let width = size.map { Double($0.width) } ?? DropTargets.defaultPinWidth
-      let height = size.map { Double($0.height) } ?? DropTargets.defaultPinHeight
+      let width = Double(size.width)
+      let height = Double(size.height)
       let anchor = marker.anchorPoint
       candidates.append(DropTargets.Candidate(
         id: marker.id,

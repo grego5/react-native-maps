@@ -16,6 +16,8 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     var anchor = CGPoint(x: 0.5, y: 1)
     var hoverAnchor: CGPoint?
     var rank = 0
+    /// False until the first image result for a marker created with an image, so it never shows the default pin first.
+    var shown = false
   }
 
   private let map = MKMapView()
@@ -96,6 +98,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
       marker.subtitle = spec.description
       marker.anchor = spec.anchorPoint
       marker.hoverAnchor = spec.hoverAnchorPoint
+      marker.shown = spec.image == nil
       markers[spec.id] = marker
       map.addAnnotation(marker)
       updateMarkerIcon(marker, key: spec.image)
@@ -119,12 +122,13 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   }
 
   /// Keeps the current icon until the new image loads, so a swap never shows the default pin in between.
+  /// A new marker's view stays hidden until its first result; a failed load shows the default pin.
   private func updateMarkerIcon(_ marker: Annotation, key: MarkerImages.Key?) {
     guard marker.iconRequest?.key != key else { return }
     guard let key else {
       marker.iconRequest = nil
       marker.icon = nil
-      if let view = map.view(for: marker) { configure(view, for: marker) }
+      applyIcon(marker)
       return
     }
     let request = IconRequest(key)
@@ -132,7 +136,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     MarkerImages.shared.load(key) { [weak self, weak marker] result in
       guard let self, let marker, marker.iconRequest === request else { return }
       marker.icon = try? result.get()
-      if let view = self.map.view(for: marker) { self.configure(view, for: marker) }
+      self.applyIcon(marker)
       if !self.applyingMarkers { self.onMarkerImageLoaded?() }
     }
   }
@@ -178,7 +182,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     let priority: Float = hovered ? (900 + fraction * 100) : (fraction * 899)
     view.zPriority = MKAnnotationViewZPriority(rawValue: priority)
     view.canShowCallout = true
-    view.isHidden = false
+    view.isHidden = !marker.shown
   }
 
   func applyRouteChanges(_ delta: RouteDelta) {
@@ -271,7 +275,9 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   }
 
   func markerIconSize(for id: String) -> CGSize? {
-    (markers[id]?.icon ?? defaultIcon)?.size
+    guard let marker = markers[id], marker.shown else { return nil }
+    return (marker.icon ?? defaultIcon)?.size
+      ?? CGSize(width: DropTargets.defaultPinWidth, height: DropTargets.defaultPinHeight)
   }
 
   func setHoverTargets(_ ids: Set<String>, fallbackImage: UIImage?, fallbackAnchor: CGPoint?) {
@@ -421,20 +427,40 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     onCalloutClose?(id)
   }
 
-  func toggleCalloutIfOpen(_ id: String) {
-    guard openCalloutMarkerId == id,
-          CACurrentMediaTime() - calloutOpenedAt > 0.15,
-          let marker = markers[id] else { return }
-    map.deselectAnnotation(marker, animated: true)
-    notifyCalloutClosed(id)
+  func calloutTapped(_ markerId: String?) {
+    guard let openId = openCalloutMarkerId, let open = markers[openId] else { return }
+    guard openId == markerId else {
+      // MapKit's deselection closes a selected callout. One it never selected, waiting for its marker or
+      // requested off screen, has no selection to clear.
+      if !map.selectedAnnotations.contains(where: { $0 === open }) { notifyCalloutClosed(openId) }
+      return
+    }
+    guard CACurrentMediaTime() - calloutOpenedAt > 0.15 else { return }
+    map.deselectAnnotation(open, animated: true)
+    notifyCalloutClosed(openId)
   }
 
+  /// A hidden marker opens the callout when its first image result shows it.
   func showCallout(_ id: String) throws {
     guard let marker = markers[id] else { throw MapSurfaceError.unknownMarker }
     if let previous = openCalloutMarkerId, previous != id { notifyCalloutClosed(previous) }
     openCalloutMarkerId = id
     calloutOpenedAt = 0
-    map.selectAnnotation(marker, animated: true)
+    if marker.shown {
+      map.selectAnnotation(marker, animated: true)
+    } else {
+      for annotation in map.selectedAnnotations where annotation is Annotation {
+        map.deselectAnnotation(annotation, animated: true)
+      }
+    }
+  }
+
+  /// Applies a new base icon result. It shows a hidden marker and opens its pending callout.
+  private func applyIcon(_ marker: Annotation) {
+    let appearing = !marker.shown
+    marker.shown = true
+    if let view = map.view(for: marker) { configure(view, for: marker) }
+    if appearing, openCalloutMarkerId == marker.id { map.selectAnnotation(marker, animated: true) }
   }
 
   func hideCallout() {
@@ -459,6 +485,11 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   func mapView(_ mapView: MKMapView, didSelect annotation: any MKAnnotation) {
     if let marker = annotation as? Annotation {
       if let previous = openCalloutMarkerId, previous != marker.id { notifyCalloutClosed(previous) }
+      // A marker without a title has no callout, so it closes the previous one like the Google providers.
+      guard marker.title?.isEmpty == false else {
+        mapView.deselectAnnotation(marker, animated: false)
+        return
+      }
       openCalloutMarkerId = marker.id
       calloutOpenedAt = CACurrentMediaTime()
       return
@@ -535,7 +566,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     let id = UUID()
     snapshotters[id] = snapshotter
     let points = markers.values.sorted { $0.rank < $1.rank }.compactMap { marker -> (CLLocationCoordinate2D, UIImage, CGPoint)? in
-      guard let icon = marker.icon ?? defaultIcon else { return nil }
+      guard marker.shown, let icon = marker.icon ?? defaultIcon else { return nil }
       return (marker.coordinate, icon, marker.anchor)
     }
     // Route lines in draw order, captured now so later route changes do not affect this snapshot.

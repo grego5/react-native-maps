@@ -105,6 +105,9 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Callout on B moves the callout to B, Hide callout closes it and reports that a missing ID rejected, and Remove B closes B's open callout (all).
 - [ ] The `require()` pin renders at the same size as its scale implies in debug and release builds (all).
 - [ ] Changing one marker's image swaps only that icon, with no default pin shown while the new image loads; the other markers keep their icons without a reload (all).
+- [ ] A marker added with an uncached remote image appears only once the image loads, with no default pin first; a marker with an unreachable image appears as the default pin when the load fails; a marker without an image appears at once; `showCallout` on a marker still loading opens its callout when it appears, unless a blank-map or point-of-interest tap (with and without `onTap`), `hideCallout`, removing the marker, or another `showCallout` came first; each dismissal fires one `onCalloutClose` (all).
+- [ ] Tapping a marker without a title closes another marker's open callout and opens none (all). On Android, editing an open callout's title redraws it, and clearing the title closes it (Android).
+- [ ] On MapKit, `showCallout` on an off-screen marker followed by a blank-map tap fires one `onCalloutClose` (iOS).
 - [ ] During a route drag, changing a connected marker's image keeps the drag, and moving that marker cancels it (all).
 
 **Routes**
