@@ -49,59 +49,67 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     map.delegate = self
   }
 
-  func applyMarkers(_ specs: [MapMarker]) {
+  func applyMarkerChanges(_ delta: MarkerDelta) {
     applyingMarkers = true
     defer { applyingMarkers = false }
-    if !markers.isEmpty {
-      let ids = Set(specs.lazy.map(\.id))
-      for id in markers.keys.filter({ !ids.contains($0) }) {
-        markerIcons.removeValue(forKey: id)
-        markerBitmaps.removeValue(forKey: id)
-        markerStates.removeValue(forKey: id)
-        if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
-          hoverFallbackImage = nil
-          hoverFallbackAnchor = nil
-        }
-        if openCalloutMarkerId == id { notifyCalloutClosed(id) }
-        markers.removeValue(forKey: id)?.map = nil
+    for id in delta.removed {
+      markerIcons.removeValue(forKey: id)
+      markerBitmaps.removeValue(forKey: id)
+      markerStates.removeValue(forKey: id)
+      if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
+        hoverFallbackImage = nil
+        hoverFallbackAnchor = nil
       }
+      if openCalloutMarkerId == id { notifyCalloutClosed(id) }
+      markers.removeValue(forKey: id)?.map = nil
     }
-    for (rank, spec) in orderedMarkers(specs).enumerated() {
-      let location = spec.coordinate.location
-      let isNew = markers[spec.id] == nil
-      let marker = markers[spec.id] ?? GMSMarker(position: location)
-      let state = markerStates[spec.id] ?? {
-        let created = MarkerState()
-        markerStates[spec.id] = created
-        return created
-      }()
+    for (_, spec) in delta.set { updateMarker(spec) }
+    guard let ranked = delta.ranked else { return }
+    for (index, spec) in ranked.enumerated() {
+      let rank = Int32(index)
+      guard let marker = markers[spec.id], let state = markerStates[spec.id], state.rank != rank else { continue }
+      state.rank = rank
+      let targetZ = hoveredMarkerIds.contains(spec.id) ? Self.hoverZOffset + rank : rank
+      if marker.zIndex != targetZ { marker.zIndex = targetZ }
+    }
+  }
+
+  /// Creates the marker, or updates its fields and icons. A new marker gets its rank from `ranked`.
+  private func updateMarker(_ spec: StoredMarker) {
+    let location = spec.coordinate
+    let anchor = spec.anchorPoint
+    let hoverAnchor = spec.hoverAnchorPoint
+    if let marker = markers[spec.id], let state = markerStates[spec.id] {
       if marker.position.latitude != location.latitude || marker.position.longitude != location.longitude {
         marker.position = location
       }
       if marker.title != spec.title { marker.title = spec.title }
       if marker.snippet != spec.description { marker.snippet = spec.description }
-      let anchor = spec.anchorPoint
-      let hoverAnchor = spec.hoverAnchorPoint
       let anchorChanged = state.baseAnchor != anchor
       let hoverAnchorChanged = state.hoverAnchor != hoverAnchor
       if anchorChanged { state.baseAnchor = anchor }
       if hoverAnchorChanged { state.hoverAnchor = hoverAnchor }
-      let rankZ = Int32(rank)
-      state.rank = rankZ
-      let targetZ = hoveredMarkerIds.contains(spec.id) ? Self.hoverZOffset + rankZ : rankZ
-      if marker.zIndex != targetZ { marker.zIndex = targetZ }
-      if isNew {
-        marker.userData = spec.id
-        marker.groundAnchor = anchor
-        state.appliedAnchor = anchor
-        marker.map = map
-        markers[spec.id] = marker
-      } else if anchorChanged || (hoverAnchorChanged && hoveredMarkerIds.contains(spec.id)) {
+      if anchorChanged || (hoverAnchorChanged && hoveredMarkerIds.contains(spec.id)) {
         applyMarkerIcon(spec.id)
       }
-      updateMarkerIcon(spec.id, source: spec.image)
-      updateMarkerHoverIcon(spec.id, state: state, source: spec.hoverImage)
+      updateMarkerIcon(spec.id, key: spec.image)
+      updateMarkerHoverIcon(spec.id, state: state, key: spec.hoverImage)
+      return
     }
+    let marker = GMSMarker(position: location)
+    let state = MarkerState()
+    marker.title = spec.title
+    marker.snippet = spec.description
+    marker.userData = spec.id
+    marker.groundAnchor = anchor
+    state.baseAnchor = anchor
+    state.hoverAnchor = hoverAnchor
+    state.appliedAnchor = anchor
+    markerStates[spec.id] = state
+    marker.map = map
+    markers[spec.id] = marker
+    updateMarkerIcon(spec.id, key: spec.image)
+    updateMarkerHoverIcon(spec.id, state: state, key: spec.hoverImage)
   }
 
   func applyRouteChanges(_ delta: RouteDelta) {
@@ -236,37 +244,38 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     line.spans = GMSStyleSpans(path, dashes.styles, lengths, .rhumb)
   }
 
-  private func updateMarkerIcon(_ id: String, source: MarkerImage?) {
-    let key = source.map(MarkerImages.Key.init)
+  /// Keeps the current icon until the new image loads, so a swap never shows the SDK's default pin in between.
+  private func updateMarkerIcon(_ id: String, key: MarkerImages.Key?) {
     guard markerIcons[id]?.key != key else { return }
-    markerBitmaps.removeValue(forKey: id)
-    applyMarkerIcon(id)
     guard let key else {
       markerIcons.removeValue(forKey: id)
+      markerBitmaps.removeValue(forKey: id)
+      applyMarkerIcon(id)
       return
     }
     let request = IconRequest(key)
     markerIcons[id] = request
     MarkerImages.shared.load(key) { [weak self] result in
-      guard let self, self.markerIcons[id] === request, let image = try? result.get() else { return }
-      self.markerBitmaps[id] = image
+      guard let self, self.markerIcons[id] === request else { return }
+      self.markerBitmaps[id] = try? result.get()
       self.applyMarkerIcon(id)
       if !self.applyingMarkers { self.onMarkerImageLoaded?() }
     }
   }
 
-  private func updateMarkerHoverIcon(_ id: String, state: MarkerState, source: MarkerImage?) {
-    let key = source.map(MarkerImages.Key.init)
+  private func updateMarkerHoverIcon(_ id: String, state: MarkerState, key: MarkerImages.Key?) {
     guard state.hoverIconRequest?.key != key else { return }
-    state.hoverIconRequest = nil
-    state.hoverBitmap = nil
-    if hoveredMarkerIds.contains(id) { applyMarkerIcon(id) }
-    guard let key else { return }
+    guard let key else {
+      state.hoverIconRequest = nil
+      state.hoverBitmap = nil
+      if hoveredMarkerIds.contains(id) { applyMarkerIcon(id) }
+      return
+    }
     let request = IconRequest(key)
     state.hoverIconRequest = request
     MarkerImages.shared.load(key) { [weak self, weak state] result in
-      guard let self, let state, state.hoverIconRequest === request, let image = try? result.get() else { return }
-      state.hoverBitmap = image
+      guard let self, let state, state.hoverIconRequest === request else { return }
+      state.hoverBitmap = try? result.get()
       if self.hoveredMarkerIds.contains(id) { self.applyMarkerIcon(id) }
     }
   }
@@ -426,7 +435,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     }
   }
 
-  func snapshot(routes: [StoredRoute], _ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
+  func snapshot(_ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
     guard rendered, map.window?.windowScene?.activationState == .foregroundActive,
           !map.bounds.isEmpty else { throw MapSurfaceError.notReady }
     var drawn = false

@@ -89,11 +89,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   /// Configured previews own these entries. An active drag retains its entry separately.
   private var previewImages: [MarkerImages.Key: PreviewImage] = [:]
   private var routePreviewImages: Set<MarkerImages.Key> = []
-  /// The surface's routes, read when hit testing and starting a drag.
+  /// The surface's markers and routes, read when hit testing and starting a drag.
+  private let markerStore: MarkerStore
   private let routeStore: RouteStore
-  /// Markers in input order, for drop and query hits.
-  private var markers: [MapMarker] = []
-  private var markersById: [String: MapMarker] = [:]
   /// The delegate's hit result for the current long-press recognition attempt.
   private var acceptedRouteIds: [String]?
   /// Display points added around each eligible drop-target marker's icon bounds for hover and end hit testing.
@@ -135,8 +133,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   var onCamera: ((MapCameraPhase) -> Void)?
   var onViewportChanged: (() -> Void)?
 
-  init(presenter: any MapPresenter, routes: RouteStore) {
+  init(presenter: any MapPresenter, markers: MarkerStore, routes: RouteStore) {
     self.presenter = presenter
+    markerStore = markers
     routeStore = routes
     super.init()
     recognizer.minimumPressDuration = 0.4
@@ -176,18 +175,19 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     presenter.view.addSubview(overlay)
   }
 
-  func commitFeatures(markers: [MapMarker]) {
-    self.markers = markers
-    markersById.removeAll(keepingCapacity: true)
-    for marker in markers {
-      if markersById[marker.id] == nil { markersById[marker.id] = marker }
-    }
+  /// Called after the marker store applied `delta`. A marker-anchored drag cancels when an anchor marker
+  /// is removed or moved; other marker changes refresh drop candidates and hover.
+  func commitMarkers(_ delta: MarkerDelta) {
     acceptedRouteIds = nil
-
-    guard let drag = active else { return }
-    if let route = drag.route {
-      // Route changes cancel in `commitRoutes`; a marker-anchored drag cancels when an anchor moves.
-      guard let anchors = resolveAnchors(route), sameRouteGeometry(anchors, drag.anchors) else {
+    guard let drag = active, !delta.isEmpty else { return }
+    if let config = drag.route?.drag, config.preview?.style != .peel, let ids = config.anchorMarkerIds {
+      let anchorsChanged = ids.contains { id in
+        delta.removed.contains(id) || delta.set.contains { old, new in
+          new.id == id && (old?.coordinate.latitude != new.coordinate.latitude
+            || old?.coordinate.longitude != new.coordinate.longitude)
+        }
+      }
+      if anchorsChanged {
         cancel()
         return
       }
@@ -370,7 +370,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     routeHits(routes: routeStore.routes, near: point, forDrag: true, project: presenter.project) { route in
       guard let config = route.drag else { return false }
       if config.preview?.style == .peel { return true }
-      return config.anchorMarkerIds?.allSatisfy { self.markersById[$0] != nil } ?? (config.anchors != nil)
+      return config.anchorMarkerIds?.allSatisfy { self.markerStore.byId[$0] != nil } ?? (config.anchors != nil)
     }
   }
 
@@ -416,8 +416,8 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     var anchors: [Coordinate] = []
     anchors.reserveCapacity(ids.count)
     for id in ids {
-      guard let coordinate = markersById[id]?.coordinate else { return nil }
-      anchors.append(coordinate)
+      guard let coordinate = markerStore.byId[id]?.coordinate else { return nil }
+      anchors.append(coordinate.mapCoordinate)
     }
     return anchors
   }
@@ -436,13 +436,14 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
 
   /// Markers whose coordinate projects within `radius` points of `point`, nearest first, then input order.
   private func markersNear(_ point: CGPoint, radius: Double) -> [String] {
-    guard radius > 0, !markers.isEmpty, let presenter else { return [] }
+    guard radius > 0, !markerStore.order.isEmpty, let presenter else { return [] }
     let limit = CGFloat(radius)
     let limitSq = limit * limit
     var first: (id: String, distanceSq: CGFloat, index: Int)?
     var hits: [(id: String, distanceSq: CGFloat, index: Int)]?
-    for (index, marker) in markers.enumerated() {
-      let projected = presenter.project(marker.coordinate.location)
+    for (index, id) in markerStore.order.enumerated() {
+      guard let marker = markerStore.byId[id] else { continue }
+      let projected = presenter.project(marker.coordinate)
       let dx = projected.x - point.x
       let dy = projected.y - point.y
       let distSq = dx * dx + dy * dy
@@ -680,8 +681,9 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
 
   private func buildDropCandidates(presenter: any MapPresenter) -> [DropTargets.Candidate] {
     var candidates: [DropTargets.Candidate] = []
-    for (index, marker) in markers.enumerated() where marker.dropTarget == true {
-      let projected = presenter.project(marker.coordinate.location)
+    for (index, id) in markerStore.order.enumerated() {
+      guard let marker = markerStore.byId[id], marker.dropTarget else { continue }
+      let projected = presenter.project(marker.coordinate)
       let size = presenter.markerIconSize(for: marker.id)
       let width = size.map { Double($0.width) } ?? DropTargets.defaultPinWidth
       let height = size.map { Double($0.height) } ?? DropTargets.defaultPinHeight

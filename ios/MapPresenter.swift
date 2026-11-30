@@ -28,7 +28,8 @@ protocol MapPresenter: AnyObject {
   var onMarkerImageLoaded: (() -> Void)? { get set }
 
   func apply(_ options: MapOptions?)
-  func applyMarkers(_ specs: [MapMarker])
+  /// Applies one marker delta: removes, creates or updates each `set` marker, then assigns `ranked` draw ranks.
+  func applyMarkerChanges(_ delta: MarkerDelta)
   /// Applies one route delta. `geometry` entries set the path and full style; `restyled` entries diff style fields.
   func applyRouteChanges(_ delta: RouteDelta)
   func clearFeatures()
@@ -40,7 +41,7 @@ protocol MapPresenter: AnyObject {
   func project(_ coordinate: CLLocationCoordinate2D) -> CGPoint
   func unproject(_ point: CGPoint) -> CLLocationCoordinate2D
   /// `routes` are the current routes in draw order, for providers that draw them into the image.
-  func snapshot(routes: [StoredRoute], _ complete: @escaping (Result<UIImage, Error>) -> Void) throws
+  func snapshot(_ complete: @escaping (Result<UIImage, Error>) -> Void) throws
   func close()
 }
 
@@ -104,7 +105,7 @@ func orderedRoutes(_ specs: [StoredRoute]) -> [StoredRoute] {
 }
 
 /// Markers sorted by `zIndex`; input order breaks ties, as for routes.
-func orderedMarkers(_ specs: [MapMarker]) -> [MapMarker] {
+func orderedMarkers(_ specs: [StoredMarker]) -> [StoredMarker] {
   var prev = -Double.infinity
   var sorted = true
   for spec in specs {
@@ -121,18 +122,6 @@ func orderedMarkers(_ specs: [MapMarker]) -> [MapMarker] {
     let rhs = $1.element.zIndex ?? 0
     return lhs == rhs ? $0.offset < $1.offset : lhs < rhs
   }.map(\.element)
-}
-
-extension MapMarker {
-  /// The image point placed on the coordinate, as fractions of the image size.
-  var anchorPoint: CGPoint {
-    guard let anchor else { return CGPoint(x: 0.5, y: 1) }
-    return CGPoint(x: anchor.x, y: anchor.y)
-  }
-
-  var hoverAnchorPoint: CGPoint? {
-    hoverAnchor.map { CGPoint(x: $0.x, y: $0.y) }
-  }
 }
 
 extension DragPreview {
@@ -181,10 +170,4 @@ extension StoredRoute {
 func sameRouteSpans(_ a: [RouteSpan]?, _ b: [RouteSpan]?) -> Bool {
   let a = a ?? [], b = b ?? []
   return a.count == b.count && zip(a, b).allSatisfy { $0.0.from == $0.1.from && $0.0.strokeColor == $0.1.strokeColor }
-}
-
-func sameRouteGeometry(_ a: [Coordinate], _ b: [Coordinate]) -> Bool {
-  a.count == b.count && zip(a, b).allSatisfy {
-    $0.0.latitude == $0.1.latitude && $0.0.longitude == $0.1.longitude
-  }
 }

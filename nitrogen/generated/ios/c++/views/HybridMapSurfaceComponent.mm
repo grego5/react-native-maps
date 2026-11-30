@@ -98,12 +98,6 @@ using namespace margelo::nitro::mapssession::views;
   if (hasTransactionPropChanges) {
     swiftPart.beforeUpdate();
 
-    // markers: array
-    if (oldViewProps == nullptr
-          ? newViewProps.markers.isProvided()
-          : !newViewProps.markers.hasSameValue(oldViewProps->markers)) {
-      swiftPart.setMarkers(newViewProps.markers.get());
-    }
     // provider: enum
     if (oldViewProps == nullptr
           ? newViewProps.provider.isProvided()

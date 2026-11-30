@@ -137,9 +137,8 @@ internal class SurfaceDrag(
   private val failedPreviewImages = mutableSetOf<PreviewImage>()
   private var routePreviewImages: Set<MarkerImage> = emptySet()
   private var routes: Map<String, MapRoute> = emptyMap()
-  /** Markers in input order, for drop and query hits. */
-  private var markers: List<MapMarker> = emptyList()
-  private var markersById: Map<String, MapMarker> = emptyMap()
+  /** Markers by ID in input order, for drop and query hits. */
+  private var markers: Map<String, MapMarker> = emptyMap()
   /** Display points added around each eligible drop-target marker's icon bounds for hover and end hit testing. */
   var dropRadius = 0.0
   private var active: Drag? = null
@@ -305,18 +304,25 @@ internal class SurfaceDrag(
     }
   }
 
-  fun commitFeatures(markers: List<MapMarker>) {
+  /**
+   * [markers] is every marker by ID in input order after [delta], read like `commitRoutes` reads routes.
+   * A marker-anchored drag cancels when an anchor marker is removed or moved; other marker changes
+   * refresh drop candidates and hover.
+   */
+  fun commitMarkers(delta: MarkerDelta, markers: Map<String, MapMarker>) {
     this.markers = markers
-    val byId = HashMap<String, MapMarker>(markers.size)
-    for (marker in markers) byId.putIfAbsent(marker.id, marker)
-    markersById = byId
-
     val drag = active ?: return
-    val route = drag.route
-    // Route changes cancel in `commitRoutes`; a marker-anchored drag cancels when an anchor moves.
-    if (route != null && resolveAnchors(route) != drag.anchors) {
-      cancel()
-      return
+    if (delta.isEmpty) return
+    val config = drag.route?.drag
+    val anchorIds = config?.anchorMarkerIds
+    if (anchorIds != null && config.preview?.style != DragPreviewStyle.PEEL) {
+      val anchorsChanged = anchorIds.any { id ->
+        id in delta.removed || delta.set.any { (old, new) -> new.id == id && old?.coordinate != new.coordinate }
+      }
+      if (anchorsChanged) {
+        cancel()
+        return
+      }
     }
     drag.dropCandidates = null
     updateHover(drag)
@@ -346,6 +352,19 @@ internal class SurfaceDrag(
     }
     restingCover?.let { if (delta.touches(it.route.id)) clearRestingCover() }
     active?.route?.let { if (delta.touches(it.id)) cancel() }
+  }
+
+  /**
+   * Drops the surface's markers and routes when its map is released, and releases route-owned preview
+   * images; images the pin preview also uses stay. The next full commit restores both.
+   */
+  fun releaseFeatures() {
+    cancel()
+    markers = emptyMap()
+    routes = emptyMap()
+    val previousImages = routePreviewImages
+    routePreviewImages = emptySet()
+    for (image in previousImages) releaseUnusedPreviewImage(image)
   }
 
   fun geometryChanged(viewportChanged: Boolean = false, projection: Projection? = null) {
@@ -380,7 +399,7 @@ internal class SurfaceDrag(
       return listOf(route.coordinates.first(), route.coordinates.last())
     }
     val ids = config.anchorMarkerIds ?: return config.anchors?.asList()
-    return ids.map { id -> markersById[id]?.coordinate ?: return null }
+    return ids.map { id -> markers[id]?.coordinate ?: return null }
   }
 
   /** Markers and routes near `point` in display points, nearest first. */
@@ -399,8 +418,7 @@ internal class SurfaceDrag(
     val limitSq = limit * limit
     var first: ScoredHit? = null
     var hits: ArrayList<ScoredHit>? = null
-    for (index in markers.indices) {
-      val marker = markers[index]
+    for ((index, marker) in markers.values.withIndex()) {
       val screen = proj.toScreenLocation(LatLng(marker.coordinate.latitude, marker.coordinate.longitude))
       val dx = screen.x.toDouble() - px
       val dy = screen.y.toDouble() - py
@@ -457,7 +475,7 @@ internal class SurfaceDrag(
       if (forDrag) {
         val config = route.drag ?: continue
         val available = config.preview?.style == DragPreviewStyle.PEEL ||
-          (config.anchorMarkerIds?.all { it in markersById } ?: (config.anchors != null))
+          (config.anchorMarkerIds?.all { it in markers } ?: (config.anchors != null))
         if (!available) continue
       }
       val coords = route.coordinates
@@ -638,8 +656,7 @@ internal class SurfaceDrag(
 
   private fun buildDropCandidates(proj: Projection): List<DropTargets.Candidate> {
     val candidates = mutableListOf<DropTargets.Candidate>()
-    for (index in markers.indices) {
-      val marker = markers[index]
+    for ((index, marker) in markers.values.withIndex()) {
       if (marker.dropTarget != true) continue
       val projected = proj.toScreenLocation(LatLng(marker.coordinate.latitude, marker.coordinate.longitude))
       val bitmap = baseMarkerBitmap(marker.id)

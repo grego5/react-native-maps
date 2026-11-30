@@ -17,8 +17,6 @@
 
 #include <string>
 
-#include "MapMarker.hpp"
-#include <vector>
 #include "MapProvider.hpp"
 #include "MapOptions.hpp"
 #include <optional>
@@ -54,7 +52,6 @@ namespace margelo::nitro::mapssession::views {
                           const react::RawProps& rawProps);
 
   public:
-    nitro::ReactProp<std::vector<MapMarker>> markers;
     nitro::ReactProp<MapProvider> provider;
     nitro::ReactProp<std::optional<MapOptions>> options;
     nitro::ReactProp<std::optional<InitialCamera>> initialCamera;
@@ -74,8 +71,7 @@ namespace margelo::nitro::mapssession::views {
 
     [[nodiscard]]
     bool hasSameProps(const HybridMapSurfaceProps& other) const noexcept {
-      return markers.hasSameValue(other.markers) &&
-             provider.hasSameValue(other.provider) &&
+      return provider.hasSameValue(other.provider) &&
              options.hasSameValue(other.options) &&
              initialCamera.hasSameValue(other.initialCamera) &&
              initialFit.hasSameValue(other.initialFit) &&
@@ -95,8 +91,7 @@ namespace margelo::nitro::mapssession::views {
 
     [[nodiscard]]
     bool hasAnyProvidedProps() const noexcept {
-      return markers.isProvided() ||
-             provider.isProvided() ||
+      return provider.isProvided() ||
              options.isProvided() ||
              initialCamera.isProvided() ||
              initialFit.isProvided() ||

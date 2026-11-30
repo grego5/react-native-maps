@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { diffRoutes, emptySent, fullChanges } from '../../src/routeChanges.ts';
-import type { MapRoute } from '../../src/MapSurface.nitro.ts';
+import { diffMarkers, diffRoutes, emptySentRoutes, emptySentMarkers, fullRouteChanges, fullMarkerChanges } from '../../src/featureChanges.ts';
+import type { MapMarker, MapRoute } from '../../src/MapSurface.nitro.ts';
 
 const lineA = [{ latitude: 0, longitude: 0 }, { latitude: 1, longitude: 1 }, { latitude: 2, longitude: 2 }, { latitude: 3, longitude: 3 }, { latitude: 4, longitude: 4 }];
 const lineB = [{ latitude: 10, longitude: 10 }, { latitude: 11, longitude: 11 }];
@@ -25,7 +25,7 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 1. Empty to two routes.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   const changes = diffRoutes(sent, [routeA(), routeB()]);
   assert.ok(changes);
   assert.deepEqual(changes.set.map((route) => route.id), ['a', 'b']);
@@ -36,7 +36,7 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 2. Same array again.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   const routes = [routeA(), routeB()];
   diffRoutes(sent, routes);
   assert.equal(diffRoutes(sent, routes), undefined);
@@ -44,14 +44,14 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 3. Rebuilt objects with the same coordinates reference and equal style values.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   diffRoutes(sent, [routeA(), routeB()]);
   assert.equal(diffRoutes(sent, [routeA(), routeB()]), undefined);
 }
 
 // 4. New coordinates array with identical values.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   diffRoutes(sent, [routeA(), routeB()]);
   const changes = diffRoutes(sent, [routeA({ coordinates: lineA.map((c) => ({ ...c })) }), routeB()]);
   assert.ok(changes);
@@ -62,7 +62,7 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 5. strokeColor change restyles without geometry.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   diffRoutes(sent, [routeA(), routeB()]);
   const changes = diffRoutes(sent, [routeA({ strokeColor: '#0000FF' }), routeB()]);
   assert.ok(changes);
@@ -78,7 +78,7 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 6. Spans compare by value.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   diffRoutes(sent, [routeA({ spans: [{ from: 2, strokeColor: '#0000FF' }] })]);
   const moved = diffRoutes(sent, [routeA({ spans: [{ from: 3, strokeColor: '#0000FF' }] })]);
   assert.ok(moved);
@@ -89,7 +89,7 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 7. Removed route.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   diffRoutes(sent, [routeA(), routeB()]);
   const changes = diffRoutes(sent, [routeA()]);
   assert.ok(changes);
@@ -101,7 +101,7 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 8. Swapped order only.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   const a = routeA();
   const b = routeB();
   diffRoutes(sent, [a, b]);
@@ -110,16 +110,110 @@ function routeB(overrides: Partial<MapRoute> = {}): MapRoute {
 
 // 9. Full changes.
 {
-  const sent = emptySent();
+  const sent = emptySentRoutes();
   diffRoutes(sent, [routeB()]);
   const routes = [routeA(), routeB()];
-  const full = fullChanges(sent, routes);
+  const full = fullRouteChanges(sent, routes);
   assert.deepEqual(full.set.map((route) => route.id), ['a', 'b']);
   assert.deepEqual(full.restyle, []);
   assert.deepEqual(full.remove, []);
   assert.deepEqual(full.order, ['a', 'b']);
   assert.equal(diffRoutes(sent, routes), undefined);
-  assert.deepEqual(fullChanges(emptySent(), []), { set: [], restyle: [], remove: [], order: [] });
+  assert.deepEqual(fullRouteChanges(emptySentRoutes(), []), { set: [], restyle: [], remove: [], order: [] });
 }
 
-console.log('routeChanges: all cases passed');
+function markerA(overrides: Partial<MapMarker> = {}): MapMarker {
+  return {
+    id: 'a',
+    coordinate: { latitude: 1, longitude: 2 },
+    title: 'A',
+    image: { uri: 'pin', scale: 2 },
+    anchor: { x: 0.5, y: 1 },
+    zIndex: 1,
+    dropTarget: true,
+    ...overrides,
+  };
+}
+
+function markerB(overrides: Partial<MapMarker> = {}): MapMarker {
+  return { id: 'b', coordinate: { latitude: 3, longitude: 4 }, ...overrides };
+}
+
+// Markers 1. Empty to two markers.
+{
+  const sent = emptySentMarkers();
+  const changes = diffMarkers(sent, [markerA(), markerB()]);
+  assert.ok(changes);
+  assert.deepEqual(changes.set.map((marker) => marker.id), ['a', 'b']);
+  assert.deepEqual(changes.remove, []);
+  assert.deepEqual(changes.order, ['a', 'b']);
+}
+
+// Markers 2. Same array again.
+{
+  const sent = emptySentMarkers();
+  const markers = [markerA(), markerB()];
+  diffMarkers(sent, markers);
+  assert.equal(diffMarkers(sent, markers), undefined);
+}
+
+// Markers 3. Rebuilt objects, including coordinate, image, and anchor objects, with equal values.
+{
+  const sent = emptySentMarkers();
+  diffMarkers(sent, [markerA(), markerB()]);
+  assert.equal(diffMarkers(sent, [markerA(), markerB({ title: undefined })]), undefined);
+}
+
+// Markers 4. One marker moved.
+{
+  const sent = emptySentMarkers();
+  diffMarkers(sent, [markerA(), markerB()]);
+  const changes = diffMarkers(sent, [markerA(), markerB({ coordinate: { latitude: 3, longitude: 5 } })]);
+  assert.ok(changes);
+  assert.deepEqual(changes.set.map((marker) => marker.id), ['b']);
+  assert.deepEqual(changes.remove, []);
+  assert.equal(changes.order, undefined);
+}
+
+// Markers 5. Image with a different uri.
+{
+  const sent = emptySentMarkers();
+  diffMarkers(sent, [markerA(), markerB()]);
+  const changes = diffMarkers(sent, [markerA({ image: { uri: 'other', scale: 2 } }), markerB()]);
+  assert.ok(changes);
+  assert.deepEqual(changes.set.map((marker) => marker.id), ['a']);
+  assert.equal(changes.order, undefined);
+}
+
+// Markers 6. Removed marker.
+{
+  const sent = emptySentMarkers();
+  diffMarkers(sent, [markerA(), markerB()]);
+  const changes = diffMarkers(sent, [markerA()]);
+  assert.ok(changes);
+  assert.deepEqual(changes.set, []);
+  assert.deepEqual(changes.remove, ['b']);
+  assert.deepEqual(changes.order, ['a']);
+}
+
+// Markers 7. Reordered with no field change.
+{
+  const sent = emptySentMarkers();
+  const a = markerA(), b = markerB();
+  diffMarkers(sent, [a, b]);
+  const changes = diffMarkers(sent, [b, a]);
+  assert.ok(changes);
+  assert.deepEqual(changes.set, []);
+  assert.deepEqual(changes.remove, []);
+  assert.deepEqual(changes.order, ['b', 'a']);
+}
+
+// Markers 8. Full changes with no markers.
+{
+  const sent = emptySentMarkers();
+  diffMarkers(sent, [markerA()]);
+  assert.deepEqual(fullMarkerChanges(sent, []), { set: [], remove: [], order: [] });
+  assert.equal(sent.byId.size, 0);
+}
+
+console.log('featureChanges: all cases passed');

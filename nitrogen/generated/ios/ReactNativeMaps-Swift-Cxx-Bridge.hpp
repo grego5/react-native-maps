@@ -54,8 +54,12 @@ namespace margelo::nitro::mapssession { struct MapRoute; }
 namespace margelo::nitro::mapssession { struct MapTap; }
 // Forward declaration of `MapType` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapType; }
+// Forward declaration of `MarkerChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MarkerChanges; }
 // Forward declaration of `MarkerImage` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MarkerImage; }
+// Forward declaration of `RouteChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct RouteChanges; }
 // Forward declaration of `RouteDrag` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct RouteDrag; }
 // Forward declaration of `RouteRestyle` to properly resolve imports.
@@ -93,7 +97,9 @@ namespace ReactNativeMaps { class HybridMapSurfaceSpec_cxx; }
 #include "MapRoute.hpp"
 #include "MapTap.hpp"
 #include "MapType.hpp"
+#include "MarkerChanges.hpp"
 #include "MarkerImage.hpp"
+#include "RouteChanges.hpp"
 #include "RouteDrag.hpp"
 #include "RouteRestyle.hpp"
 #include "RouteSpan.hpp"
@@ -129,48 +135,18 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.value();
   }
   
-  // pragma MARK: std::optional<double>
+  // pragma MARK: std::optional<MapType>
   /**
-   * Specialized version of `std::optional<double>`.
+   * Specialized version of `std::optional<MapType>`.
    */
-  using std__optional_double_ = std::optional<double>;
-  inline std::optional<double> create_std__optional_double_(const double& value) noexcept {
-    return std::optional<double>(value);
+  using std__optional_MapType_ = std::optional<MapType>;
+  inline std::optional<MapType> create_std__optional_MapType_(const MapType& value) noexcept {
+    return std::optional<MapType>(value);
   }
-  inline bool has_value_std__optional_double_(const std::optional<double>& optional) noexcept {
+  inline bool has_value_std__optional_MapType_(const std::optional<MapType>& optional) noexcept {
     return optional.has_value();
   }
-  inline double get_std__optional_double_(const std::optional<double>& optional) noexcept {
-    return optional.value();
-  }
-  
-  // pragma MARK: std::optional<MarkerImage>
-  /**
-   * Specialized version of `std::optional<MarkerImage>`.
-   */
-  using std__optional_MarkerImage_ = std::optional<MarkerImage>;
-  inline std::optional<MarkerImage> create_std__optional_MarkerImage_(const MarkerImage& value) noexcept {
-    return std::optional<MarkerImage>(value);
-  }
-  inline bool has_value_std__optional_MarkerImage_(const std::optional<MarkerImage>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline MarkerImage get_std__optional_MarkerImage_(const std::optional<MarkerImage>& optional) noexcept {
-    return optional.value();
-  }
-  
-  // pragma MARK: std::optional<MapPoint>
-  /**
-   * Specialized version of `std::optional<MapPoint>`.
-   */
-  using std__optional_MapPoint_ = std::optional<MapPoint>;
-  inline std::optional<MapPoint> create_std__optional_MapPoint_(const MapPoint& value) noexcept {
-    return std::optional<MapPoint>(value);
-  }
-  inline bool has_value_std__optional_MapPoint_(const std::optional<MapPoint>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline MapPoint get_std__optional_MapPoint_(const std::optional<MapPoint>& optional) noexcept {
+  inline MapType get_std__optional_MapType_(const std::optional<MapType>& optional) noexcept {
     return optional.value();
   }
   
@@ -186,32 +162,6 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.has_value();
   }
   inline bool get_std__optional_bool_(const std::optional<bool>& optional) noexcept {
-    return optional.value();
-  }
-  
-  // pragma MARK: std::vector<MapMarker>
-  /**
-   * Specialized version of `std::vector<MapMarker>`.
-   */
-  using std__vector_MapMarker_ = std::vector<MapMarker>;
-  inline std::vector<MapMarker> create_std__vector_MapMarker_(size_t size) noexcept {
-    std::vector<MapMarker> vector;
-    vector.reserve(size);
-    return vector;
-  }
-  
-  // pragma MARK: std::optional<MapType>
-  /**
-   * Specialized version of `std::optional<MapType>`.
-   */
-  using std__optional_MapType_ = std::optional<MapType>;
-  inline std::optional<MapType> create_std__optional_MapType_(const MapType& value) noexcept {
-    return std::optional<MapType>(value);
-  }
-  inline bool has_value_std__optional_MapType_(const std::optional<MapType>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline MapType get_std__optional_MapType_(const std::optional<MapType>& optional) noexcept {
     return optional.value();
   }
   
@@ -269,6 +219,21 @@ namespace margelo::nitro::mapssession::bridge::swift {
     std::vector<Coordinate> vector;
     vector.reserve(size);
     return vector;
+  }
+  
+  // pragma MARK: std::optional<double>
+  /**
+   * Specialized version of `std::optional<double>`.
+   */
+  using std__optional_double_ = std::optional<double>;
+  inline std::optional<double> create_std__optional_double_(const double& value) noexcept {
+    return std::optional<double>(value);
+  }
+  inline bool has_value_std__optional_double_(const std::optional<double>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline double get_std__optional_double_(const std::optional<double>& optional) noexcept {
+    return optional.value();
   }
   
   // pragma MARK: std::optional<InitialFit>
@@ -520,6 +485,36 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.has_value();
   }
   inline std::vector<double> get_std__optional_std__vector_double__(const std::optional<std::vector<double>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<MarkerImage>
+  /**
+   * Specialized version of `std::optional<MarkerImage>`.
+   */
+  using std__optional_MarkerImage_ = std::optional<MarkerImage>;
+  inline std::optional<MarkerImage> create_std__optional_MarkerImage_(const MarkerImage& value) noexcept {
+    return std::optional<MarkerImage>(value);
+  }
+  inline bool has_value_std__optional_MarkerImage_(const std::optional<MarkerImage>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline MarkerImage get_std__optional_MarkerImage_(const std::optional<MarkerImage>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<MapPoint>
+  /**
+   * Specialized version of `std::optional<MapPoint>`.
+   */
+  using std__optional_MapPoint_ = std::optional<MapPoint>;
+  inline std::optional<MapPoint> create_std__optional_MapPoint_(const MapPoint& value) noexcept {
+    return std::optional<MapPoint>(value);
+  }
+  inline bool has_value_std__optional_MapPoint_(const std::optional<MapPoint>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline MapPoint get_std__optional_MapPoint_(const std::optional<MapPoint>& optional) noexcept {
     return optional.value();
   }
   
@@ -821,6 +816,47 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return Func_void_MapFeatureHits_Wrapper(std::move(value));
   }
   
+  // pragma MARK: std::vector<MapMarker>
+  /**
+   * Specialized version of `std::vector<MapMarker>`.
+   */
+  using std__vector_MapMarker_ = std::vector<MapMarker>;
+  inline std::vector<MapMarker> create_std__vector_MapMarker_(size_t size) noexcept {
+    std::vector<MapMarker> vector;
+    vector.reserve(size);
+    return vector;
+  }
+  
+  // pragma MARK: std::optional<std::vector<std::string>>
+  /**
+   * Specialized version of `std::optional<std::vector<std::string>>`.
+   */
+  using std__optional_std__vector_std__string__ = std::optional<std::vector<std::string>>;
+  inline std::optional<std::vector<std::string>> create_std__optional_std__vector_std__string__(const std::vector<std::string>& value) noexcept {
+    return std::optional<std::vector<std::string>>(value);
+  }
+  inline bool has_value_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline std::vector<std::string> get_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
+    return optional.value();
+  }
+  
+  // pragma MARK: std::optional<MarkerChanges>
+  /**
+   * Specialized version of `std::optional<MarkerChanges>`.
+   */
+  using std__optional_MarkerChanges_ = std::optional<MarkerChanges>;
+  inline std::optional<MarkerChanges> create_std__optional_MarkerChanges_(const MarkerChanges& value) noexcept {
+    return std::optional<MarkerChanges>(value);
+  }
+  inline bool has_value_std__optional_MarkerChanges_(const std::optional<MarkerChanges>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline MarkerChanges get_std__optional_MarkerChanges_(const std::optional<MarkerChanges>& optional) noexcept {
+    return optional.value();
+  }
+  
   // pragma MARK: std::vector<RouteSpan>
   /**
    * Specialized version of `std::vector<RouteSpan>`.
@@ -862,21 +898,6 @@ namespace margelo::nitro::mapssession::bridge::swift {
     return optional.value();
   }
   
-  // pragma MARK: std::optional<std::vector<std::string>>
-  /**
-   * Specialized version of `std::optional<std::vector<std::string>>`.
-   */
-  using std__optional_std__vector_std__string__ = std::optional<std::vector<std::string>>;
-  inline std::optional<std::vector<std::string>> create_std__optional_std__vector_std__string__(const std::vector<std::string>& value) noexcept {
-    return std::optional<std::vector<std::string>>(value);
-  }
-  inline bool has_value_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
-    return optional.has_value();
-  }
-  inline std::vector<std::string> get_std__optional_std__vector_std__string__(const std::optional<std::vector<std::string>>& optional) noexcept {
-    return optional.value();
-  }
-  
   // pragma MARK: std::optional<RouteDrag>
   /**
    * Specialized version of `std::optional<RouteDrag>`.
@@ -912,6 +933,21 @@ namespace margelo::nitro::mapssession::bridge::swift {
     std::vector<RouteRestyle> vector;
     vector.reserve(size);
     return vector;
+  }
+  
+  // pragma MARK: std::optional<RouteChanges>
+  /**
+   * Specialized version of `std::optional<RouteChanges>`.
+   */
+  using std__optional_RouteChanges_ = std::optional<RouteChanges>;
+  inline std::optional<RouteChanges> create_std__optional_RouteChanges_(const RouteChanges& value) noexcept {
+    return std::optional<RouteChanges>(value);
+  }
+  inline bool has_value_std__optional_RouteChanges_(const std::optional<RouteChanges>& optional) noexcept {
+    return optional.has_value();
+  }
+  inline RouteChanges get_std__optional_RouteChanges_(const std::optional<RouteChanges>& optional) noexcept {
+    return optional.value();
   }
   
   // pragma MARK: std::shared_ptr<HybridMapSurfaceSpec>

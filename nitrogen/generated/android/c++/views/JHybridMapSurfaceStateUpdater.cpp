@@ -54,11 +54,6 @@ void JHybridMapSurfaceStateUpdater::updateViewProps(jni::alias_ref<jni::JClass> 
 
   // Update only props that differ from the previous State snapshot.
   if (oldProps == nullptr
-        ? newProps->markers.isProvided()
-        : !newProps->markers.hasSameValue(oldProps->markers)) {
-    hybridView->setMarkers(newProps->markers.get());
-  }
-  if (oldProps == nullptr
         ? newProps->provider.isProvided()
         : !newProps->provider.hasSameValue(oldProps->provider)) {
     hybridView->setProvider(newProps->provider.get());

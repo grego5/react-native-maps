@@ -53,13 +53,14 @@ class HybridMapSurface @JvmOverloads constructor(
   private var rendered = false
   private var signalledRendered = false
   private var optionsDirty = true
-  private var markersDirty = true
+  private val markerStore = MarkerStore()
   private val routeStore = RouteStore()
-  /** Set when the live map needs every stored route, after it is created. */
-  private var routesNeedFull = true
-  /** The wrapper sends a full route change on each new ref; readiness waits for it. */
-  private var routesReceived = false
-  private var hasFeatures = false
+  /** Set when the live map needs every stored marker and route, after it is created. */
+  private var featuresNeedFull = true
+  /** The wrapper sends a full feature change on each new ref; readiness waits for it. */
+  private var featuresReceived = false
+  /** The wrapper's first change has arrived and the live map has every stored feature. */
+  private val hasFeatures: Boolean get() = featuresReceived && !featuresNeedFull
   private var cameraMoving = false
   /** The `initialFit` read at map creation, until the first nonempty layout applies it. */
   private var pendingFit: InitialFit? = null
@@ -93,11 +94,6 @@ class HybridMapSurface @JvmOverloads constructor(
   private val routeHandles = mutableMapOf<String, Polyline>()
   private val snapshots = mutableSetOf<Promise<String>>()
 
-  override var markers: Array<MapMarker> = emptyArray()
-    set(value) {
-      field = value
-      markersDirty = true
-    }
   override var provider: MapProvider = MapProvider.GOOGLE
   override var options: MapOptions? = null
     set(value) {
@@ -268,7 +264,7 @@ class HybridMapSurface @JvmOverloads constructor(
   }
 
   private fun clearFeatures() {
-    host?.drag?.cancel()
+    host?.drag?.releaseFeatures()
     markerRecords.values.forEach { it.handle.remove() }
     routeHandles.values.forEach(Polyline::remove)
     markerRecords.clear()
@@ -277,49 +273,53 @@ class HybridMapSurface @JvmOverloads constructor(
     hoverFallbackAnchor = null
     openCalloutMarkerId = null
     routeHandles.clear()
-    routesNeedFull = true
-    host?.drag?.commitFeatures(markers = emptyList())
-    host?.drag?.commitRoutes(RouteDelta(removed = routeStore.ids.toList()), emptyMap())
+    featuresNeedFull = true
   }
 
   private fun applyFeatures(radiusChanged: Boolean = false) {
     val liveMap = map ?: return
     val context = checkNotNull(reactContext)
     applyOptions(liveMap)
-    val hadMarkersChange = markersDirty
-    applyMarkers(liveMap, context)
-    if (routesNeedFull) {
-      routesNeedFull = false
-      val delta = routeStore.full()
-      applyRouteDelta(liveMap, context, delta)
-      host?.drag?.commitRoutes(delta, routeStore.routesById)
-    }
-    if (hadMarkersChange) {
-      cancelScheduledIconRefresh()
-      host?.drag?.commitFeatures(markers = markers.asList())
+    if (featuresNeedFull) {
+      featuresNeedFull = false
+      applyDeltas(liveMap, context, markerStore.full(), routeStore.full())
     } else if (radiusChanged) {
       host?.drag?.dropRadiusChanged()
     }
-    if (routesReceived) hasFeatures = true
     signalReady()
   }
 
-  override fun applyRouteChanges(changes: RouteChanges) {
-    main.post { receiveRouteChanges(changes) }
+  override fun applyFeatureChanges(changes: FeatureChanges) {
+    main.post { receiveFeatureChanges(changes) }
   }
 
-  private fun receiveRouteChanges(changes: RouteChanges) {
+  private fun receiveFeatureChanges(changes: FeatureChanges) {
     if (dropped) return
-    val delta = routeStore.apply(changes)
+    val markerDelta = changes.markers?.let(markerStore::apply)
+    val routeDelta = changes.routes?.let(routeStore::apply)
     val liveMap = map
-    if (attached && liveMap != null && !routesNeedFull) {
-      applyRouteDelta(liveMap, checkNotNull(reactContext), delta)
-      host?.drag?.commitRoutes(delta, routeStore.routesById)
+    if (attached && liveMap != null && !featuresNeedFull) {
+      applyDeltas(liveMap, checkNotNull(reactContext), markerDelta, routeDelta)
     }
-    if (!routesReceived) {
-      routesReceived = true
+    if (!featuresReceived) {
+      featuresReceived = true
       if (attached) applyFeatures()
     }
+  }
+
+  /**
+   * The map gets markers before routes, so a route's anchor markers exist when its delta arrives.
+   * The drag gets routes first, so a cancel lands before marker changes can publish hover for that route.
+   */
+  private fun applyDeltas(liveMap: GoogleMap, context: Context, markers: MarkerDelta?, routes: RouteDelta?) {
+    if (markers != null) {
+      applyMarkerDelta(liveMap, context, markers)
+      cancelScheduledIconRefresh()
+    }
+    if (routes != null) applyRouteDelta(liveMap, context, routes)
+    val drag = host?.drag ?: return
+    if (routes != null) drag.commitRoutes(routes, routeStore.routesById)
+    if (markers != null) drag.commitMarkers(markers, markerStore.markersById)
   }
 
   private fun applyOptions(liveMap: GoogleMap) {
@@ -339,62 +339,61 @@ class HybridMapSurface @JvmOverloads constructor(
     }
   }
 
-  private fun applyMarkers(liveMap: GoogleMap, context: Context) {
-    if (!markersDirty) return
-    markersDirty = false
-    if (markerRecords.isNotEmpty()) {
-      val markerIds = HashSet<String>(markers.size)
-      for (marker in markers) markerIds.add(marker.id)
-      markerRecords.entries.removeAll { (id, record) ->
-        if (id in markerIds) false else {
-          if (hoveredMarkerIds.remove(id) && hoveredMarkerIds.isEmpty()) {
-            hoverFallbackBitmap = null
-            hoverFallbackAnchor = null
-          }
-          if (openCalloutMarkerId == id) notifyCalloutClosed(id)
-          record.handle.remove()
-          true
-        }
-      }
-    }
-    // Ranks keep equal zIndex values in input order, which the SDK does not guarantee for equal floats.
-    val ordered = markersInOrder(markers)
+  private fun applyMarkerDelta(liveMap: GoogleMap, context: Context, delta: MarkerDelta) {
     applyingMarkers = true
     try {
-      for (rank in ordered.indices) {
-        val marker = ordered[rank]
-        val position = marker.coordinate.toLatLng()
-        val anchor = marker.anchor ?: DEFAULT_ANCHOR
-        val record = markerRecords[marker.id] ?: liveMap.addMarker(
-          MarkerOptions().position(position).title(marker.title).snippet(marker.description),
-        )?.let { handle ->
-          handle.tag = marker.id
-          handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-          MarkerRecord(handle, position, anchor, marker.hoverAnchor, rank = rank).also { markerRecords[marker.id] = it }
-        } ?: continue
-        val native = record.handle
-        if (record.position != position) {
-          record.position = position
-          native.position = position
+      for (id in delta.removed) {
+        val record = markerRecords.remove(id) ?: continue
+        if (hoveredMarkerIds.remove(id) && hoveredMarkerIds.isEmpty()) {
+          hoverFallbackBitmap = null
+          hoverFallbackAnchor = null
         }
-        if (native.title != marker.title) native.title = marker.title
-        if (native.snippet != marker.description) native.snippet = marker.description
-        val anchorChanged = record.anchor != anchor
-        val hoverAnchorChanged = record.hoverAnchor != marker.hoverAnchor
-        if (anchorChanged) record.anchor = anchor
-        if (hoverAnchorChanged) record.hoverAnchor = marker.hoverAnchor
+        if (openCalloutMarkerId == id) notifyCalloutClosed(id)
+        record.handle.remove()
+      }
+      for ((_, marker) in delta.set) updateMarker(liveMap, context, marker)
+      delta.ranked?.forEachIndexed { rank, marker ->
+        val record = markerRecords[marker.id] ?: return@forEachIndexed
+        if (record.rank == rank) return@forEachIndexed
         record.rank = rank
         val targetZ = if (marker.id in hoveredMarkerIds) HOVER_Z_OFFSET + rank else rank.toFloat()
-        if (native.zIndex != targetZ) native.zIndex = targetZ
-        if (anchorChanged || (hoverAnchorChanged && marker.id in hoveredMarkerIds)) {
-          applyMarkerIcon(marker.id, record)
-        }
-        updateMarkerIcon(context, marker.id, record, marker.image)
-        updateMarkerHoverIcon(context, marker.id, record, marker.hoverImage)
+        if (record.handle.zIndex != targetZ) record.handle.zIndex = targetZ
       }
     } finally {
       applyingMarkers = false
     }
+  }
+
+  /** Creates the marker handle, or updates its fields and icons. A new marker gets its rank from `ranked`. */
+  private fun updateMarker(liveMap: GoogleMap, context: Context, marker: MapMarker) {
+    val position = marker.coordinate.toLatLng()
+    val anchor = marker.anchor ?: DEFAULT_ANCHOR
+    val existing = markerRecords[marker.id]
+    val record = existing ?: liveMap.addMarker(
+      MarkerOptions().position(position).title(marker.title).snippet(marker.description),
+    )?.let { handle ->
+      handle.tag = marker.id
+      handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
+      MarkerRecord(handle, position, anchor, marker.hoverAnchor).also { markerRecords[marker.id] = it }
+    } ?: return
+    if (existing != null) {
+      val native = record.handle
+      if (record.position != position) {
+        record.position = position
+        native.position = position
+      }
+      if (native.title != marker.title) native.title = marker.title
+      if (native.snippet != marker.description) native.snippet = marker.description
+      val anchorChanged = record.anchor != anchor
+      val hoverAnchorChanged = record.hoverAnchor != marker.hoverAnchor
+      if (anchorChanged) record.anchor = anchor
+      if (hoverAnchorChanged) record.hoverAnchor = marker.hoverAnchor
+      if (anchorChanged || (hoverAnchorChanged && marker.id in hoveredMarkerIds)) {
+        applyMarkerIcon(marker.id, record)
+      }
+    }
+    updateMarkerIcon(context, marker.id, record, marker.image)
+    updateMarkerHoverIcon(context, marker.id, record, marker.hoverImage)
   }
 
   private fun applyRouteDelta(liveMap: GoogleMap, context: Context, delta: RouteDelta) {
@@ -469,20 +468,6 @@ class HybridMapSurface @JvmOverloads constructor(
 
   private fun routeColor(route: MapRoute): Int = parseHexColor(route.strokeColor) ?: Color.rgb(0, 122, 255)
 
-  private fun markersInOrder(items: Array<MapMarker>): List<MapMarker> {
-    var sorted = true
-    var prev = Double.NEGATIVE_INFINITY
-    for (item in items) {
-      val z = item.zIndex ?: 0.0
-      if (z < prev) {
-        sorted = false
-        break
-      }
-      prev = z
-    }
-    return if (sorted) items.asList() else items.sortedBy { it.zIndex ?: 0.0 }
-  }
-
   private fun scheduleIconRefresh() {
     if (iconRefreshScheduled) return
     val view = host ?: return
@@ -555,12 +540,13 @@ class HybridMapSurface @JvmOverloads constructor(
       if (index % 2 == 0) Dash(pixels) else Gap(pixels)
     }
 
+  /** Keeps the current icon until the new image loads, so a swap never shows the SDK's default pin in between. */
   private fun updateMarkerIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
     if (record.iconRequest?.source == source) return
-    record.bitmap = null
-    applyMarkerIcon(id, record)
     if (source == null) {
       record.iconRequest = null
+      record.bitmap = null
+      applyMarkerIcon(id, record)
       return
     }
     val request = IconRequest(source)
@@ -570,8 +556,7 @@ class HybridMapSurface @JvmOverloads constructor(
       val current = owner.get() ?: return@load
       val live = current.markerRecords[id] ?: return@load
       if (live.iconRequest !== request) return@load
-      val bitmap = result.getOrNull() ?: return@load
-      live.bitmap = bitmap
+      live.bitmap = result.getOrNull()
       current.applyMarkerIcon(id, live)
       if (!current.applyingMarkers) current.scheduleIconRefresh()
     }
@@ -579,10 +564,10 @@ class HybridMapSurface @JvmOverloads constructor(
 
   private fun updateMarkerHoverIcon(context: Context, id: String, record: MarkerRecord, source: MarkerImage?) {
     if (record.hoverIconRequest?.source == source) return
-    record.hoverBitmap = null
-    if (id in hoveredMarkerIds) applyMarkerIcon(id, record)
     if (source == null) {
       record.hoverIconRequest = null
+      record.hoverBitmap = null
+      if (id in hoveredMarkerIds) applyMarkerIcon(id, record)
       return
     }
     val request = IconRequest(source)
@@ -592,8 +577,7 @@ class HybridMapSurface @JvmOverloads constructor(
       val current = owner.get() ?: return@load
       val live = current.markerRecords[id] ?: return@load
       if (live.hoverIconRequest !== request) return@load
-      val bitmap = result.getOrNull() ?: return@load
-      live.hoverBitmap = bitmap
+      live.hoverBitmap = result.getOrNull()
       if (id in current.hoveredMarkerIds) current.applyMarkerIcon(id, live)
     }
   }
@@ -796,8 +780,6 @@ class HybridMapSurface @JvmOverloads constructor(
   private fun releaseMap() {
     cancelScheduledIconRefresh()
     optionsDirty = true
-    markersDirty = true
-    hasFeatures = false
     rejectSnapshots()
     clearFeatures()
     onHostPause()
@@ -828,9 +810,9 @@ class HybridMapSurface @JvmOverloads constructor(
     onCalloutClose = null
     onDrag = null
     onCameraMove = null
-    markers = emptyArray()
+    markerStore.clear()
     routeStore.clear()
-    routesReceived = false
+    featuresReceived = false
   }
 
   private inner class SurfaceHost(context: Context) : FrameLayout(context) {

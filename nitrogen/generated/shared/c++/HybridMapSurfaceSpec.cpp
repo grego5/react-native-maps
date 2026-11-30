@@ -14,8 +14,6 @@ namespace margelo::nitro::mapssession {
     HybridObject::loadHybridMethods();
     // load custom methods/properties
     registerHybrids(this, [](Prototype& prototype) {
-      prototype.registerHybridGetter("markers", &HybridMapSurfaceSpec::getMarkers);
-      prototype.registerHybridSetter("markers", &HybridMapSurfaceSpec::setMarkers);
       prototype.registerHybridGetter("provider", &HybridMapSurfaceSpec::getProvider);
       prototype.registerHybridSetter("provider", &HybridMapSurfaceSpec::setProvider);
       prototype.registerHybridGetter("options", &HybridMapSurfaceSpec::getOptions);
@@ -58,7 +56,7 @@ namespace margelo::nitro::mapssession {
       prototype.registerHybridMethod("queryFeatures", &HybridMapSurfaceSpec::queryFeatures);
       prototype.registerHybridMethod("showCallout", &HybridMapSurfaceSpec::showCallout);
       prototype.registerHybridMethod("hideCallout", &HybridMapSurfaceSpec::hideCallout);
-      prototype.registerHybridMethod("applyRouteChanges", &HybridMapSurfaceSpec::applyRouteChanges);
+      prototype.registerHybridMethod("applyFeatureChanges", &HybridMapSurfaceSpec::applyFeatureChanges);
     });
   }
 

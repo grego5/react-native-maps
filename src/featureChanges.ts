@@ -1,11 +1,68 @@
-import type { DragPreview, MapPoint, MapRoute, MarkerImage, RouteChanges, RouteDrag, RouteSpan, RouteStyle } from './MapSurface.nitro';
+import type {
+  DragPreview, MapMarker, MapPoint, MapRoute, MarkerChanges, MarkerImage, RouteChanges, RouteDrag, RouteSpan, RouteStyle,
+} from './MapSurface.nitro';
+
+/** Markers last sent to one native surface; key order is input order. */
+export interface SentMarkers {
+  byId: Map<string, MapMarker>;
+}
+
+export function emptySentMarkers(): SentMarkers {
+  return { byId: new Map() };
+}
+
+/** Compares `next` with `sent` by value, replaces `sent` with `next`, and returns the changes, or `undefined` when nothing changed. */
+export function diffMarkers(sent: SentMarkers, next: readonly MapMarker[]): MarkerChanges | undefined {
+  const set: MapMarker[] = [];
+  const remove: string[] = [];
+  const byId = new Map<string, MapMarker>();
+  const sentIds = sent.byId.keys();
+  let orderChanged = sent.byId.size !== next.length;
+  for (const marker of next) {
+    byId.set(marker.id, marker);
+    if (!orderChanged && sentIds.next().value !== marker.id) orderChanged = true;
+    const prev = sent.byId.get(marker.id);
+    if (prev === marker) continue;
+    if (!prev || !sameMarker(prev, marker)) set.push(marker);
+  }
+  // An unchanged order means the same IDs, so nothing was removed.
+  if (orderChanged) {
+    for (const id of sent.byId.keys()) {
+      if (!byId.has(id)) remove.push(id);
+    }
+  }
+  sent.byId = byId;
+  if (set.length === 0 && remove.length === 0 && !orderChanged) return undefined;
+  return orderChanged ? { set, remove, order: [...byId.keys()] } : { set, remove };
+}
+
+/** Resets `sent` to `next` and returns every marker as new. */
+export function fullMarkerChanges(sent: SentMarkers, next: readonly MapMarker[]): MarkerChanges {
+  const byId = new Map<string, MapMarker>();
+  for (const marker of next) byId.set(marker.id, marker);
+  sent.byId = byId;
+  return { set: [...next], remove: [], order: [...byId.keys()] };
+}
+
+function sameMarker(a: MapMarker, b: MapMarker) {
+  return a.coordinate.latitude === b.coordinate.latitude
+    && a.coordinate.longitude === b.coordinate.longitude
+    && a.title === b.title
+    && a.description === b.description
+    && a.zIndex === b.zIndex
+    && a.dropTarget === b.dropTarget
+    && sameImage(a.image, b.image)
+    && sameImage(a.hoverImage, b.hoverImage)
+    && samePoint(a.anchor, b.anchor)
+    && samePoint(a.hoverAnchor, b.hoverAnchor);
+}
 
 /** Native-prepared routes last sent to one native surface; key order is input order. */
 export interface SentRoutes {
   byId: Map<string, MapRoute>;
 }
 
-export function emptySent(): SentRoutes {
+export function emptySentRoutes(): SentRoutes {
   return { byId: new Map() };
 }
 
@@ -28,8 +85,11 @@ export function diffRoutes(sent: SentRoutes, next: readonly MapRoute[]): RouteCh
       restyle.push({ id: route.id, style: routeStyle(route) });
     }
   }
-  for (const id of sent.byId.keys()) {
-    if (!byId.has(id)) remove.push(id);
+  // An unchanged order means the same IDs, so nothing was removed.
+  if (orderChanged) {
+    for (const id of sent.byId.keys()) {
+      if (!byId.has(id)) remove.push(id);
+    }
   }
   sent.byId = byId;
   if (set.length === 0 && restyle.length === 0 && remove.length === 0 && !orderChanged) return undefined;
@@ -37,7 +97,7 @@ export function diffRoutes(sent: SentRoutes, next: readonly MapRoute[]): RouteCh
 }
 
 /** Resets `sent` to `next` and returns every route as new. */
-export function fullChanges(sent: SentRoutes, next: readonly MapRoute[]): RouteChanges {
+export function fullRouteChanges(sent: SentRoutes, next: readonly MapRoute[]): RouteChanges {
   const byId = new Map<string, MapRoute>();
   for (const route of next) byId.set(route.id, route);
   sent.byId = byId;

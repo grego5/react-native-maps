@@ -12,14 +12,6 @@
 // Forward declaration of `HybridMapSurfaceSpec_cxx` to properly resolve imports.
 namespace ReactNativeMaps { class HybridMapSurfaceSpec_cxx; }
 
-// Forward declaration of `MapMarker` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MapMarker; }
-// Forward declaration of `Coordinate` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct Coordinate; }
-// Forward declaration of `MarkerImage` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MarkerImage; }
-// Forward declaration of `MapPoint` to properly resolve imports.
-namespace margelo::nitro::mapssession { struct MapPoint; }
 // Forward declaration of `MapProvider` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapProvider; }
 // Forward declaration of `MapOptions` to properly resolve imports.
@@ -30,6 +22,8 @@ namespace margelo::nitro::mapssession { enum class MapType; }
 namespace margelo::nitro::mapssession { struct InitialCamera; }
 // Forward declaration of `EdgePadding` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct EdgePadding; }
+// Forward declaration of `Coordinate` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct Coordinate; }
 // Forward declaration of `InitialFit` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct InitialFit; }
 // Forward declaration of `MapCameraEvent` to properly resolve imports.
@@ -40,12 +34,16 @@ namespace margelo::nitro::mapssession { enum class MapCameraPhase; }
 namespace margelo::nitro::mapssession { struct MapCamera; }
 // Forward declaration of `MapTap` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapTap; }
+// Forward declaration of `MapPoint` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MapPoint; }
 // Forward declaration of `MapPoiTap` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapPoiTap; }
 // Forward declaration of `DragPreview` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct DragPreview; }
 // Forward declaration of `DragPreviewStyle` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
+// Forward declaration of `MarkerImage` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MarkerImage; }
 // Forward declaration of `MapDragEvent` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapDragEvent; }
 // Forward declaration of `MapDragPhase` to properly resolve imports.
@@ -58,6 +56,12 @@ namespace margelo::nitro::mapssession { struct CameraFit; }
 namespace margelo::nitro::mapssession { enum class CameraReveal; }
 // Forward declaration of `MapFeatureHits` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MapFeatureHits; }
+// Forward declaration of `FeatureChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct FeatureChanges; }
+// Forward declaration of `MarkerChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MarkerChanges; }
+// Forward declaration of `MapMarker` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MapMarker; }
 // Forward declaration of `RouteChanges` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct RouteChanges; }
 // Forward declaration of `MapRoute` to properly resolve imports.
@@ -71,27 +75,26 @@ namespace margelo::nitro::mapssession { struct RouteRestyle; }
 // Forward declaration of `RouteStyle` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct RouteStyle; }
 
-#include "MapMarker.hpp"
-#include <vector>
-#include <string>
-#include "Coordinate.hpp"
-#include <optional>
-#include "MarkerImage.hpp"
-#include "MapPoint.hpp"
 #include "MapProvider.hpp"
 #include "MapOptions.hpp"
+#include <optional>
+#include <string>
 #include "MapType.hpp"
 #include "InitialCamera.hpp"
 #include "EdgePadding.hpp"
+#include "Coordinate.hpp"
 #include "InitialFit.hpp"
+#include <vector>
 #include "MapCameraEvent.hpp"
 #include <functional>
 #include "MapCameraPhase.hpp"
 #include "MapCamera.hpp"
 #include "MapTap.hpp"
+#include "MapPoint.hpp"
 #include "MapPoiTap.hpp"
 #include "DragPreview.hpp"
 #include "DragPreviewStyle.hpp"
+#include "MarkerImage.hpp"
 #include "MapDragEvent.hpp"
 #include "MapDragPhase.hpp"
 #include <NitroModules/Promise.hpp>
@@ -99,6 +102,9 @@ namespace margelo::nitro::mapssession { struct RouteStyle; }
 #include "CameraFit.hpp"
 #include "CameraReveal.hpp"
 #include "MapFeatureHits.hpp"
+#include "FeatureChanges.hpp"
+#include "MarkerChanges.hpp"
+#include "MapMarker.hpp"
 #include "RouteChanges.hpp"
 #include "MapRoute.hpp"
 #include "RouteSpan.hpp"
@@ -152,13 +158,6 @@ namespace margelo::nitro::mapssession {
 
   public:
     // Properties
-    inline std::vector<MapMarker> getMarkers() noexcept override {
-      auto __result = _swiftPart.getMarkers();
-      return __result;
-    }
-    inline void setMarkers(const std::vector<MapMarker>& markers) noexcept override {
-      _swiftPart.setMarkers(markers);
-    }
     inline MapProvider getProvider() noexcept override {
       auto __result = _swiftPart.getProvider();
       return static_cast<MapProvider>(__result);
@@ -363,8 +362,8 @@ namespace margelo::nitro::mapssession {
       auto __value = std::move(__result.value());
       return __value;
     }
-    inline void applyRouteChanges(const RouteChanges& changes) override {
-      auto __result = _swiftPart.applyRouteChanges(std::forward<decltype(changes)>(changes));
+    inline void applyFeatureChanges(const FeatureChanges& changes) override {
+      auto __result = _swiftPart.applyFeatureChanges(std::forward<decltype(changes)>(changes));
       if (__result.hasError()) [[unlikely]] {
         std::rethrow_exception(__result.error());
       }

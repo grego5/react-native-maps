@@ -22,6 +22,8 @@ namespace margelo::nitro::mapssession { enum class DragPreviewStyle; }
 namespace margelo::nitro::mapssession { struct DragPreview; }
 // Forward declaration of `EdgePadding` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct EdgePadding; }
+// Forward declaration of `FeatureChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct FeatureChanges; }
 // Forward declaration of `HybridMapSurfaceSpec` to properly resolve imports.
 namespace margelo::nitro::mapssession { class HybridMapSurfaceSpec; }
 // Forward declaration of `InitialCamera` to properly resolve imports.
@@ -56,6 +58,8 @@ namespace margelo::nitro::mapssession { struct MapRoute; }
 namespace margelo::nitro::mapssession { struct MapTap; }
 // Forward declaration of `MapType` to properly resolve imports.
 namespace margelo::nitro::mapssession { enum class MapType; }
+// Forward declaration of `MarkerChanges` to properly resolve imports.
+namespace margelo::nitro::mapssession { struct MarkerChanges; }
 // Forward declaration of `MarkerImage` to properly resolve imports.
 namespace margelo::nitro::mapssession { struct MarkerImage; }
 // Forward declaration of `RouteChanges` to properly resolve imports.
@@ -77,6 +81,7 @@ namespace margelo::nitro::mapssession { struct RouteStyle; }
 #include "DragPreview.hpp"
 #include "DragPreviewStyle.hpp"
 #include "EdgePadding.hpp"
+#include "FeatureChanges.hpp"
 #include "HybridMapSurfaceSpec.hpp"
 #include "InitialCamera.hpp"
 #include "InitialFit.hpp"
@@ -94,6 +99,7 @@ namespace margelo::nitro::mapssession { struct RouteStyle; }
 #include "MapRoute.hpp"
 #include "MapTap.hpp"
 #include "MapType.hpp"
+#include "MarkerChanges.hpp"
 #include "MarkerImage.hpp"
 #include "RouteChanges.hpp"
 #include "RouteDrag.hpp"

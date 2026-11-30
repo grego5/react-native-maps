@@ -8,7 +8,7 @@ From the package root:
 npm ci
 npm run nitrogen
 npm run typecheck
-node lab/test/routeChanges.test.ts
+node lab/test/featureChanges.test.ts
 ```
 
 Install or refresh the local package from `example/` after regenerating bindings or changing library source:
@@ -104,6 +104,8 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Tapping A opens its callout with its description, and the camera stays still (all).
 - [ ] Callout on B moves the callout to B, Hide callout closes it and reports that a missing ID rejected, and Remove B closes B's open callout (all).
 - [ ] The `require()` pin renders at the same size as its scale implies in debug and release builds (all).
+- [ ] Changing one marker's image swaps only that icon, with no default pin shown while the new image loads; the other markers keep their icons without a reload (all).
+- [ ] During a route drag, changing a connected marker's image keeps the drag, and moving that marker cancels it (all).
 
 **Routes**
 - [ ] The example starts with Progressive peel selected for route dragging. Use Simple in the Routes controls to verify the straight-cord preview.
@@ -124,7 +126,7 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Tapping a restaurant or other POI fills `onPoiTap` and leaves `onTap` unchanged; Google reports a place ID (all; MapKit place IDs need iOS 18).
 - [ ] Detach map and Attach map restore readiness, features, and events (all).
 
-Coverage for route changes and color spans: the wrapper diff test, the route span math on Windows, and both typechecks pass. No native build, device, or simulator check has run for this work on any provider. Whether Android cuts a fractional span start inside a segment is unverified.
+Coverage for marker changes, route changes, and color spans: the wrapper diff test, the route span math on Windows, and both typechecks pass. `MarkerStoreTest` has not run. No native build, device, or simulator check has run for this work on any provider. Whether Android cuts a fractional span start inside a segment is unverified.
 
 Coverage for the route planner parity work (tasks 02 to 12): Android device checks ran for split feature props (task 02), options (task 03), and camera state and events (task 04) on a Samsung SM-G998U. Every later checklist item is not run on any provider: no Android device was available and no Mac was available for iOS. The camera math has JVM unit tests, and the same cases passed for the Swift math compiled on Windows.
 

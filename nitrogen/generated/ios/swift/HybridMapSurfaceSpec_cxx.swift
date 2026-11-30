@@ -121,23 +121,6 @@ open class HybridMapSurfaceSpec_cxx {
   }
 
   // Properties
-  public final var markers: bridge.std__vector_MapMarker_ {
-    @inline(__always)
-    get {
-      return { () -> bridge.std__vector_MapMarker_ in
-        var __vector = bridge.create_std__vector_MapMarker_(self.__implementation.markers.count)
-        for __item in self.__implementation.markers {
-          __vector.push_back(__item)
-        }
-        return __vector
-      }()
-    }
-    @inline(__always)
-    set {
-      self.__implementation.markers = newValue.map({ __item in __item })
-    }
-  }
-  
   public final var provider: Int32 {
     @inline(__always)
     get {
@@ -743,9 +726,9 @@ open class HybridMapSurfaceSpec_cxx {
   }
   
   @inline(__always)
-  public final func applyRouteChanges(changes: RouteChanges) -> bridge.Result_void_ {
+  public final func applyFeatureChanges(changes: FeatureChanges) -> bridge.Result_void_ {
     do {
-      try self.__implementation.applyRouteChanges(changes: changes)
+      try self.__implementation.applyFeatureChanges(changes: changes)
       return bridge.create_Result_void_()
     } catch (let __error) {
       let __exceptionPtr = __error.toCpp()

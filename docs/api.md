@@ -4,7 +4,7 @@
 
 Keep markers and routes in application state and pass them to the mounted map. The surface accepts ordered arrays and updates native features by ID. Use nonempty IDs that are unique within each array. Pass new arrays when data changes. Omitted arrays are empty.
 
-`markers` is a native prop. It crosses into native code, and is reconciled, only when its array identity changes, so memoize it. Routes are diffed by ID in the wrapper, and only changed routes cross into native code. A geometry change needs a new `coordinates` array; reusing the array means the geometry is unchanged, even if it was mutated. Style fields are compared by value, so rebuilding route objects with the same values does no native work, and changing a style never resends coordinates. Keep event handlers stable with `useCallback`: the wrapper reuses its native callback while the handler is the same function.
+Markers and routes are diffed by ID in the wrapper, and only changed features cross into native code. Markers are compared by value, so rebuilding marker objects with the same values does no native work, and moving one marker sends only that marker. Memoizing either array still skips the comparison in JS. A geometry change needs a new `coordinates` array; reusing the array means the geometry is unchanged, even if it was mutated. Style fields are compared by value, so rebuilding route objects with the same values does no native work, and changing a style never resends coordinates. The wrapper keeps native callbacks stable while forwarding events to the latest handlers.
 
 ```tsx
 import { MapSurface, type MapMarker } from '@grego5/react-native-maps';
@@ -95,7 +95,7 @@ Capture `MapSurfaceMethods` with `onRef`. Wait for `onReady` before using the re
 
 `onPoiTap` reports taps on the map's built-in points of interest as `{ placeId?, name, coordinate }`. A POI tap does not also emit `onTap`, and none arrives during an active drag. On Google maps, `placeId` is the Google Place ID. On MapKit it is the Apple map item identifier, resolved on iOS 18 and later and omitted on iOS 16 and 17; it is not a Google ID. MapKit makes POIs selectable only while `onPoiTap` is set, and closes its POI card at once.
 
-`onReady` means the laid-out provider and initial features are available, including the routes from the first render. `onRendered` means the provider reported its first fully rendered map. `onTap` reports the coordinate, screen point, optional marker ID, and matching route IDs.
+`onReady` means the laid-out provider and initial features are available, including the markers and routes from the first render. `onRendered` means the provider reported its first fully rendered map. `onTap` reports the coordinate, screen point, optional marker ID, and matching route IDs.
 
 Set `drag: { anchorMarkerIds: ['start', 'finish'] }` to connect a draggable route to markers from the `markers` prop. For fixed coordinates, use `drag: { anchors }`. Supply one or more anchors from a single source. A long press draws a temporary straight connector from each anchor to the preview point. A route with marker anchors is draggable while all its anchors are present. Moving or removing a connected marker during a drag cancels it. Drag hit testing uses the route's `hitSlop` or 20 points when omitted. Zero disables drag hits. Enable `pinDragEnabled` to allow a standalone pin drag when the press misses all draggable routes.
 

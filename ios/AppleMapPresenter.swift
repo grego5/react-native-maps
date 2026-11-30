@@ -29,7 +29,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     }
   }()
   private var markers = [String: Annotation]()
-  private var markerOrder: [String] = []
   private var lines = [String: MKPolyline]()
   private var hiddenDragLine: MKPolyline?
   /// `paint` is set for routes with spans, which draw with `RouteSpanRenderer`.
@@ -63,91 +62,94 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     map.delegate = self
   }
 
-  func applyMarkers(_ specs: [MapMarker]) {
+  func applyMarkerChanges(_ delta: MarkerDelta) {
     applyingMarkers = true
     defer { applyingMarkers = false }
-    if !markers.isEmpty {
-      let ids = Set(specs.lazy.map(\.id))
-      for id in markers.keys.filter({ !ids.contains($0) }) {
-        if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
-          hoverFallbackImage = nil
-          hoverFallbackAnchor = nil
-        }
-        if openCalloutMarkerId == id { notifyCalloutClosed(id) }
-        if let removed = markers.removeValue(forKey: id) { map.removeAnnotation(removed) }
+    let countBefore = markers.count
+    for id in delta.removed {
+      if hoveredMarkerIds.remove(id) != nil && hoveredMarkerIds.isEmpty {
+        hoverFallbackImage = nil
+        hoverFallbackAnchor = nil
       }
+      if openCalloutMarkerId == id { notifyCalloutClosed(id) }
+      if let removed = markers.removeValue(forKey: id) { map.removeAnnotation(removed) }
     }
-    let ordered = orderedMarkers(specs)
-    for (rank, spec) in ordered.enumerated() {
-      let location = spec.coordinate.location
-      if let marker = markers[spec.id] {
-        if marker.coordinate.latitude != location.latitude ||
-            marker.coordinate.longitude != location.longitude {
-          marker.coordinate = location
-        }
-        if marker.title != spec.title { marker.title = spec.title }
-        if marker.subtitle != spec.description { marker.subtitle = spec.description }
-        let anchorChanged = marker.anchor != spec.anchorPoint
-        let hoverAnchor = spec.hoverAnchorPoint
-        let hoverAnchorChanged = marker.hoverAnchor != hoverAnchor
-        let rankChanged = marker.rank != rank
-        if anchorChanged { marker.anchor = spec.anchorPoint }
-        if hoverAnchorChanged { marker.hoverAnchor = hoverAnchor }
-        if rankChanged { marker.rank = rank }
-        if anchorChanged || rankChanged || (hoverAnchorChanged && hoveredMarkerIds.contains(spec.id)) {
-          if let view = map.view(for: marker) { configure(view, for: marker) }
-        }
-        updateMarkerIcon(marker, source: spec.image)
-        updateMarkerHoverIcon(spec.id, marker: marker, source: spec.hoverImage)
-      } else {
-        let marker = Annotation()
-        marker.id = spec.id
-        marker.coordinate = location
-        marker.title = spec.title
-        marker.subtitle = spec.description
-        marker.anchor = spec.anchorPoint
-        marker.hoverAnchor = spec.hoverAnchorPoint
-        marker.rank = rank
-        markers[spec.id] = marker
-        map.addAnnotation(marker)
-        updateMarkerIcon(marker, source: spec.image)
-        updateMarkerHoverIcon(spec.id, marker: marker, source: spec.hoverImage)
-      }
+    for (_, spec) in delta.set { updateMarker(spec) }
+    guard let ranked = delta.ranked else { return }
+    // `configure` derives `zPriority` from `rank / (count - 1)`, so a count change moves every marker.
+    let countChanged = markers.count != countBefore
+    for (rank, spec) in ranked.enumerated() {
+      guard let marker = markers[spec.id], countChanged || marker.rank != rank else { continue }
+      marker.rank = rank
+      if let view = map.view(for: marker) { configure(view, for: marker) }
     }
-    markerOrder = ordered.map(\.id)
   }
 
-  private func updateMarkerIcon(_ marker: Annotation, source: MarkerImage?) {
-    let key = source.map(MarkerImages.Key.init)
+  /// Creates the marker, or updates its fields and icons. A new marker gets its rank from `ranked`.
+  private func updateMarker(_ spec: StoredMarker) {
+    let location = spec.coordinate
+    guard let marker = markers[spec.id] else {
+      let marker = Annotation()
+      marker.id = spec.id
+      marker.coordinate = location
+      marker.title = spec.title
+      marker.subtitle = spec.description
+      marker.anchor = spec.anchorPoint
+      marker.hoverAnchor = spec.hoverAnchorPoint
+      markers[spec.id] = marker
+      map.addAnnotation(marker)
+      updateMarkerIcon(marker, key: spec.image)
+      updateMarkerHoverIcon(spec.id, marker: marker, key: spec.hoverImage)
+      return
+    }
+    if marker.coordinate.latitude != location.latitude || marker.coordinate.longitude != location.longitude {
+      marker.coordinate = location
+    }
+    if marker.title != spec.title { marker.title = spec.title }
+    if marker.subtitle != spec.description { marker.subtitle = spec.description }
+    let anchorChanged = marker.anchor != spec.anchorPoint
+    let hoverAnchorChanged = marker.hoverAnchor != spec.hoverAnchorPoint
+    if anchorChanged { marker.anchor = spec.anchorPoint }
+    if hoverAnchorChanged { marker.hoverAnchor = spec.hoverAnchorPoint }
+    if anchorChanged || (hoverAnchorChanged && hoveredMarkerIds.contains(spec.id)) {
+      if let view = map.view(for: marker) { configure(view, for: marker) }
+    }
+    updateMarkerIcon(marker, key: spec.image)
+    updateMarkerHoverIcon(spec.id, marker: marker, key: spec.hoverImage)
+  }
+
+  /// Keeps the current icon until the new image loads, so a swap never shows the default pin in between.
+  private func updateMarkerIcon(_ marker: Annotation, key: MarkerImages.Key?) {
     guard marker.iconRequest?.key != key else { return }
-    marker.iconRequest = nil
-    marker.icon = nil
-    if let view = map.view(for: marker) { configure(view, for: marker) }
-    guard let key else { return }
+    guard let key else {
+      marker.iconRequest = nil
+      marker.icon = nil
+      if let view = map.view(for: marker) { configure(view, for: marker) }
+      return
+    }
     let request = IconRequest(key)
     marker.iconRequest = request
     MarkerImages.shared.load(key) { [weak self, weak marker] result in
-      guard let self, let marker, marker.iconRequest === request,
-            let image = try? result.get() else { return }
-      marker.icon = image
+      guard let self, let marker, marker.iconRequest === request else { return }
+      marker.icon = try? result.get()
       if let view = self.map.view(for: marker) { self.configure(view, for: marker) }
       if !self.applyingMarkers { self.onMarkerImageLoaded?() }
     }
   }
 
-  private func updateMarkerHoverIcon(_ id: String, marker: Annotation, source: MarkerImage?) {
-    let key = source.map(MarkerImages.Key.init)
+  private func updateMarkerHoverIcon(_ id: String, marker: Annotation, key: MarkerImages.Key?) {
     guard marker.hoverIconRequest?.key != key else { return }
-    marker.hoverIconRequest = nil
-    marker.hoverIcon = nil
-    if hoveredMarkerIds.contains(id), let view = map.view(for: marker) { configure(view, for: marker) }
-    guard let key else { return }
+    guard let key else {
+      marker.hoverIconRequest = nil
+      marker.hoverIcon = nil
+      if hoveredMarkerIds.contains(id), let view = map.view(for: marker) { configure(view, for: marker) }
+      return
+    }
     let request = IconRequest(key)
     marker.hoverIconRequest = request
     MarkerImages.shared.load(key) { [weak self, weak marker] result in
-      guard let self, let marker, marker.hoverIconRequest === request,
-            let image = try? result.get() else { return }
-      marker.hoverIcon = image
+      guard let self, let marker, marker.hoverIconRequest === request else { return }
+      marker.hoverIcon = try? result.get()
       if self.hoveredMarkerIds.contains(id), let view = self.map.view(for: marker) {
         self.configure(view, for: marker)
       }
@@ -320,7 +322,6 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     map.removeAnnotations(markers.values.map { $0 })
     map.removeOverlays(lines.values.map { $0 })
     markers.removeAll()
-    markerOrder.removeAll()
     hoveredMarkerIds.removeAll()
     hoverFallbackImage = nil
     hoverFallbackAnchor = nil
@@ -362,13 +363,13 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
   }
 
   func marker(at point: CGPoint) -> (id: String, coordinate: CLLocationCoordinate2D)? {
-    for id in markerOrder.reversed() {
-      guard let marker = markers[id], let view = map.view(for: marker), !view.isHidden else { continue }
-      if view.point(inside: view.convert(point, from: map), with: nil) {
-        return (id, marker.coordinate)
-      }
+    var best: Annotation?
+    for marker in markers.values {
+      if let best, marker.rank <= best.rank { continue }
+      guard let view = map.view(for: marker), !view.isHidden else { continue }
+      if view.point(inside: view.convert(point, from: map), with: nil) { best = marker }
     }
-    return nil
+    return best.map { ($0.id, $0.coordinate) }
   }
 
   /// MapKit ignores `mapStyle`, `mapType`, and `showsIndoors`.
@@ -524,7 +525,7 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     renderer.lineDashPattern = style.dash
   }
 
-  func snapshot(routes: [StoredRoute], _ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
+  func snapshot(_ complete: @escaping (Result<UIImage, Error>) -> Void) throws {
     guard rendered, map.window?.windowScene?.activationState == .foregroundActive else { throw MapSurfaceError.notReady }
     let options = MKMapSnapshotter.Options()
     options.camera = map.camera
@@ -533,9 +534,15 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
     let snapshotter = MKMapSnapshotter(options: options)
     let id = UUID()
     snapshotters[id] = snapshotter
-    let points = markerOrder.compactMap { id -> (CLLocationCoordinate2D, UIImage, CGPoint)? in
-      guard let marker = markers[id], let icon = marker.icon ?? defaultIcon else { return nil }
+    let points = markers.values.sorted { $0.rank < $1.rank }.compactMap { marker -> (CLLocationCoordinate2D, UIImage, CGPoint)? in
+      guard let icon = marker.icon ?? defaultIcon else { return nil }
       return (marker.coordinate, icon, marker.anchor)
+    }
+    // Route lines in draw order, captured now so later route changes do not affect this snapshot.
+    let routes = map.overlays(in: .aboveRoads).compactMap { overlay -> ([CLLocationCoordinate2D], LineStyle)? in
+      guard let line = overlay as? MKPolyline, let style = routeStyles[ObjectIdentifier(line)] else { return nil }
+      let points = UnsafeBufferPointer(start: line.points(), count: line.pointCount)
+      return (points.map(\.coordinate), style)
     }
     snapshotter.start(with: .main) { [weak self] result, error in
       guard let self, self.snapshotters.removeValue(forKey: id) != nil else { return }
@@ -547,16 +554,16 @@ final class AppleMapPresenter: NSObject, MapPresenter, MKMapViewDelegate {
           let context = renderer.cgContext
 
           context.setLineJoin(.round)
-          for route in routes {
-            let routePoints = route.coordinates.map(result.point(for:))
-            context.setLineWidth(route.lineWidth)
-            if let paint = route.spanPaint(pointCount: routePoints.count) {
-              SpanStroke(paint, points: routePoints).draw(width: route.lineWidth, clip: nil, in: context)
+          for (coordinates, style) in routes {
+            let routePoints = coordinates.map(result.point(for:))
+            context.setLineWidth(style.width)
+            if let paint = style.paint {
+              SpanStroke(paint, points: routePoints).draw(width: style.width, clip: nil, in: context)
               continue
             }
             context.setLineCap(.round)
-            context.setStrokeColor(route.lineColor.cgColor)
-            context.setLineDash(phase: 0, lengths: route.lineDash ?? [])
+            context.setStrokeColor(style.color.cgColor)
+            context.setLineDash(phase: 0, lengths: style.dash?.map { CGFloat($0.doubleValue) } ?? [])
             context.addLines(between: routePoints)
             context.strokePath()
           }

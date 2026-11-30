@@ -32,12 +32,6 @@ abstract class HybridMapSurfaceSpec: HybridView() {
   @get:Keep
   @set:DoNotStrip
   @set:Keep
-  abstract var markers: Array<MapMarker>
-  
-  @get:DoNotStrip
-  @get:Keep
-  @set:DoNotStrip
-  @set:Keep
   abstract var provider: MapProvider
   
   @get:DoNotStrip
@@ -231,7 +225,7 @@ abstract class HybridMapSurfaceSpec: HybridView() {
   
   @DoNotStrip
   @Keep
-  abstract fun applyRouteChanges(changes: RouteChanges): Unit
+  abstract fun applyFeatureChanges(changes: FeatureChanges): Unit
 
   // Default implementation of `HybridObject.toString()`
   override fun toString(): String {

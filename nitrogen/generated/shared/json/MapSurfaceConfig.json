@@ -4,7 +4,6 @@
   "bubblingEventTypes": {},
   "directEventTypes": {},
   "validAttributes": {
-    "markers": true,
     "provider": true,
     "options": true,
     "initialCamera": true,

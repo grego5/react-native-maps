@@ -109,6 +109,19 @@ export interface RouteChanges {
   order?: string[];
 }
 
+export interface MarkerChanges {
+  /** New markers and markers with any changed field, in full. */
+  set: MapMarker[];
+  remove: string[];
+  /** Every marker ID in input order. Sent only when the order changed. */
+  order?: string[];
+}
+
+export interface FeatureChanges {
+  markers?: MarkerChanges;
+  routes?: RouteChanges;
+}
+
 export type MapProvider = 'apple' | 'google';
 
 export type MapType = 'standard' | 'none';
@@ -222,7 +235,6 @@ export interface InitialFit {
 }
 
 export interface MapSurfaceProps extends HybridViewProps {
-  markers: MapMarker[];
   provider: MapProvider;
   options?: MapOptions;
   /** Read when the map is created. */
@@ -263,7 +275,7 @@ export interface MapSurfaceMethods extends HybridViewMethods {
   showCallout(markerId: string): Promise<void>;
   hideCallout(): Promise<void>;
   /** Private: called by the MapSurface wrapper. */
-  applyRouteChanges(changes: RouteChanges): void;
+  applyFeatureChanges(changes: FeatureChanges): void;
 }
 
 export type MapSurface = HybridView<MapSurfaceProps, MapSurfaceMethods>;

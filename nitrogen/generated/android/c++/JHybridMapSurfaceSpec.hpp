@@ -50,8 +50,6 @@ namespace margelo::nitro::mapssession {
 
   public:
     // Properties
-    std::vector<MapMarker> getMarkers() override;
-    void setMarkers(const std::vector<MapMarker>& markers) override;
     MapProvider getProvider() override;
     void setProvider(MapProvider provider) override;
     std::optional<MapOptions> getOptions() override;
@@ -97,7 +95,7 @@ namespace margelo::nitro::mapssession {
     std::shared_ptr<Promise<MapFeatureHits>> queryFeatures(const MapPoint& point, double radius) override;
     std::shared_ptr<Promise<void>> showCallout(const std::string& markerId) override;
     std::shared_ptr<Promise<void>> hideCallout() override;
-    void applyRouteChanges(const RouteChanges& changes) override;
+    void applyFeatureChanges(const FeatureChanges& changes) override;
 
   private:
     jni::global_ref<JHybridMapSurfaceSpec::JavaPart> _javaPart;

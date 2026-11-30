@@ -5,6 +5,7 @@ import viewConfig from '../nitrogen/generated/shared/json/MapSurfaceConfig.json'
 import type {
   DragPreview as NativeDragPreview,
   EdgePadding,
+  FeatureChanges,
   InitialCamera,
   InitialFit,
   MapCamera,
@@ -19,12 +20,16 @@ import type {
   MapSurfaceMethods as NativeMapSurfaceMethods,
   MapSurfaceProps as NativeMapSurfaceProps,
   MapTap,
+  MarkerChanges,
   MarkerImage,
   RouteAppearance as NativeRouteAppearance,
+  RouteChanges,
   RouteDrag as NativeRouteDrag,
   RouteSpan as NativeRouteSpan,
 } from './MapSurface.nitro';
-import { diffRoutes, emptySent, fullChanges, type SentRoutes } from './routeChanges';
+import {
+  diffMarkers, diffRoutes, emptySentRoutes, emptySentMarkers, fullRouteChanges, fullMarkerChanges, type SentMarkers, type SentRoutes,
+} from './featureChanges';
 
 export type { Coordinate, MarkerImage } from './MapSurface.nitro';
 export type { CameraFit, CameraMove, CameraReveal, EdgePadding, InitialCamera, InitialFit } from './MapSurface.nitro';
@@ -65,7 +70,7 @@ export type MapRoute = Omit<NativeMapRoute, 'drag' | 'strokeColor' | 'spans'> & 
   spans?: RouteSpan[];
 };
 /** Imperative map methods passed to `onRef`. */
-export type MapSurfaceMethods = Omit<NativeMapSurfaceMethods, 'applyRouteChanges'>;
+export type MapSurfaceMethods = Omit<NativeMapSurfaceMethods, 'applyFeatureChanges'>;
 
 export type MapSurfaceProps = Omit<ViewProps, 'children'> & MapOptions & {
   children?: never;
@@ -104,12 +109,10 @@ const EMPTY_MARKERS: NativeMapMarker[] = Object.freeze([]) as unknown as NativeM
 const EMPTY_ROUTES: NativeMapRoute[] = Object.freeze([]) as unknown as NativeMapRoute[];
 
 /**
- * Each prop crosses into native code only when its identity changes. Keep `markers` stable (a memoized
- * array) to avoid native work; event handlers are stabilized internally.
- *
- * Routes are diffed by ID and only changes reach native code. A geometry change needs a new `coordinates`
- * array; a reused array means unchanged geometry. Style fields are compared by value, so a rebuilt route
- * object with the same values sends nothing.
+ * Markers and routes are diffed by ID and only changes reach native code, in one call per commit. Markers
+ * are compared by value, so a rebuilt marker with the same values sends nothing. A route geometry change
+ * needs a new `coordinates` array; a reused array means unchanged geometry. Route style fields are compared
+ * by value like markers. Memoizing either array skips the comparison. Event handlers are stabilized internally.
  */
 export function MapSurface({
   markers, routes, initialCamera, initialFit, dragRestMs, onCameraMove, onReady, onRendered, onTap, onPoiTap, onCalloutClose, onDrag, onRef, pinDragPreview,
@@ -123,20 +126,40 @@ export function MapSurface({
     () => ({ mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors }),
     [mapStyle, mapType, scrollEnabled, zoomEnabled, rotateEnabled, pitchEnabled, showsBuildings, showsIndoors],
   );
-  const nativeMarkers = useMemo(() => (markers ? prepareMarkers(markers) : EMPTY_MARKERS), [markers]);
-  const sent = useRef<{ target: NativeMapSurfaceMethods | undefined; routes: SentRoutes }>({ target: undefined, routes: emptySent() });
+  const [sent] = useState<SentFeatures>(() => ({
+    target: undefined,
+    markers: emptySentMarkers(),
+    routes: emptySentRoutes(),
+    lastMarkers: EMPTY_MARKERS,
+    lastRoutes: EMPTY_ROUTES,
+  }));
+  // Any empty array maps to the shared empty, so a collection that stays empty skips its diff.
+  const nativeMarkers = useMemo(() => (markers?.length ? prepareMarkers(markers) : EMPTY_MARKERS), [markers]);
   const nativeRoutes = useMemo(
-    () => (routes ? prepareRoutes(routes, sent.current.routes.byId) : EMPTY_ROUTES),
+    () => (routes?.length ? prepareRoutes(routes, sent.routes.byId) : EMPTY_ROUTES),
     [routes],
   );
+  // Read by `onRef`, which can run before this commit's layout effect.
+  const latestMarkers = useRef(nativeMarkers);
   const latestRoutes = useRef(nativeRoutes);
   useLayoutEffect(() => {
+    latestMarkers.current = nativeMarkers;
     latestRoutes.current = nativeRoutes;
-    const { target, routes: sentRoutes } = sent.current;
+    const current = sent;
+    const target = current.target;
     if (!target) return;
-    const changes = diffRoutes(sentRoutes, nativeRoutes);
-    if (changes) target.applyRouteChanges(changes);
-  }, [nativeRoutes]);
+    let markerChanges: MarkerChanges | undefined;
+    let routeChanges: RouteChanges | undefined;
+    if (current.lastMarkers !== nativeMarkers) {
+      current.lastMarkers = nativeMarkers;
+      markerChanges = diffMarkers(current.markers, nativeMarkers);
+    }
+    if (current.lastRoutes !== nativeRoutes) {
+      current.lastRoutes = nativeRoutes;
+      routeChanges = diffRoutes(current.routes, nativeRoutes);
+    }
+    if (markerChanges || routeChanges) target.applyFeatureChanges(featureChanges(markerChanges, routeChanges));
+  }, [nativeMarkers, nativeRoutes]);
   const nativePinDragPreview = useMemo(
     () => pinDragPreview && preparePreview(pinDragPreview),
     [pinDragPreview],
@@ -156,9 +179,17 @@ export function MapSurface({
     onCalloutClose: callback((markerId: string) => callbacks.current.onCalloutClose?.(markerId)),
     onDrag: callback((event: MapDragEvent) => callbacks.current.onDrag?.(event)),
     onRef: callback((ref: NativeMapSurfaceMethods) => {
-      if (ref !== sent.current.target) {
-        sent.current.target = ref;
-        ref.applyRouteChanges(fullChanges(sent.current.routes, latestRoutes.current));
+      const current = sent;
+      if (ref !== current.target) {
+        const nextMarkers = latestMarkers.current;
+        const nextRoutes = latestRoutes.current;
+        current.target = ref;
+        current.lastMarkers = nextMarkers;
+        current.lastRoutes = nextRoutes;
+        ref.applyFeatureChanges({
+          markers: fullMarkerChanges(current.markers, nextMarkers),
+          routes: fullRouteChanges(current.routes, nextRoutes),
+        });
       }
       callbacks.current.onRef?.(ref);
     }),
@@ -166,7 +197,6 @@ export function MapSurface({
   return (
     <NativeMapSurface
       {...viewProps}
-      markers={nativeMarkers}
       options={options}
       initialCamera={nativeInitialCamera}
       initialFit={nativeInitialFit}
@@ -184,21 +214,44 @@ export function MapSurface({
   );
 }
 
+/** What one native surface last received. `lastMarkers` and `lastRoutes` are the prepared arrays last diffed. */
+interface SentFeatures {
+  target: NativeMapSurfaceMethods | undefined;
+  markers: SentMarkers;
+  routes: SentRoutes;
+  lastMarkers: readonly NativeMapMarker[];
+  lastRoutes: readonly NativeMapRoute[];
+}
+
+function featureChanges(markers: MarkerChanges | undefined, routes: RouteChanges | undefined): FeatureChanges {
+  if (!markers) return { routes };
+  if (!routes) return { markers };
+  return { markers, routes };
+}
+
 const HEX_COLOR = /^#[\da-f]{6}([\da-f]{2})?$/i;
 
+/** Resolved `require()` assets by asset ID, which is fixed for the app's lifetime, so each keeps one image object. */
+const assetImages = new Map<number, MarkerImage>();
+
 function prepareImage(image: ImageSource | undefined): MarkerImage | undefined {
-  let resolved: MarkerImage | undefined;
   if (typeof image === 'number') {
+    const cached = assetImages.get(image);
+    if (cached) return cached;
     const source = Image.resolveAssetSource(image);
     if (!source?.uri) throw new Error('Unresolvable marker image asset');
-    resolved = { uri: source.uri, scale: source.scale };
-  } else {
-    resolved = image;
+    const resolved = validateImage({ uri: source.uri, scale: source.scale });
+    assetImages.set(image, resolved);
+    return resolved;
   }
-  if (resolved && (!resolved.uri || (resolved.scale !== undefined && !positive(resolved.scale)))) {
+  return image && validateImage(image);
+}
+
+function validateImage(image: MarkerImage): MarkerImage {
+  if (!image.uri || (image.scale !== undefined && !positive(image.scale))) {
     throw new Error('Invalid marker image source');
   }
-  return resolved;
+  return image;
 }
 
 function validateAnchor(anchor: MapPoint | undefined) {
@@ -255,6 +308,13 @@ function preparePreview(preview: DragPreview): NativeDragPreview {
   return { ...preview, strokeColor, image, hoverImage };
 }
 
+/**
+ * Prepared features by public object. Feature objects are immutable, so a hit was validated already and
+ * returns the same native object, which the diff then skips by identity.
+ */
+const preparedMarkers = new WeakMap<MapMarker, NativeMapMarker>();
+const preparedRoutes = new WeakMap<MapRoute, NativeMapRoute>();
+
 /** Resolves `require()` marker assets and validates markers in a single pass. */
 function prepareMarkers(markers: MapMarker[]): NativeMapMarker[] {
   const ids = new Set<string>();
@@ -265,28 +325,34 @@ function prepareMarkers(markers: MapMarker[]): NativeMapMarker[] {
       throw new Error('Map feature IDs must be nonempty and unique within each collection');
     }
     ids.add(marker.id);
-    validateCoordinate(marker.coordinate);
-    validateAnchor(marker.anchor);
-    validateAnchor(marker.hoverAnchor);
-    if (marker.zIndex !== undefined && !Number.isFinite(marker.zIndex)) {
-      throw new Error('Marker zIndex must be finite');
+    let prepared = preparedMarkers.get(marker);
+    if (!prepared) {
+      prepared = prepareMarker(marker);
+      preparedMarkers.set(marker, prepared);
     }
-    const image = prepareImage(marker.image);
-    const hoverImage = prepareImage(marker.hoverImage);
-    if (image !== marker.image || hoverImage !== marker.hoverImage) {
-      if (!resolved) resolved = (markers as NativeMapMarker[]).slice(0, i);
-      resolved.push({ ...marker, image, hoverImage });
-    } else if (resolved) {
-      resolved.push(marker as NativeMapMarker);
-    }
+    if (!resolved && prepared !== (marker as unknown)) resolved = (markers as NativeMapMarker[]).slice(0, i);
+    if (resolved) resolved.push(prepared);
   }
   return resolved ?? (markers as NativeMapMarker[]);
 }
 
+function prepareMarker(marker: MapMarker): NativeMapMarker {
+  validateCoordinate(marker.coordinate);
+  validateAnchor(marker.anchor);
+  validateAnchor(marker.hoverAnchor);
+  if (marker.zIndex !== undefined && !Number.isFinite(marker.zIndex)) {
+    throw new Error('Marker zIndex must be finite');
+  }
+  const image = prepareImage(marker.image);
+  const hoverImage = prepareImage(marker.hoverImage);
+  if (image === marker.image && hoverImage === marker.hoverImage) return marker as NativeMapMarker;
+  return { ...marker, image, hoverImage };
+}
+
 /**
  * Resolves `require()` route preview assets and validates routes in a single pass. `sent` holds the
- * routes last sent to native code by ID. A route object sent as is was validated already, and a reused
- * `coordinates` array is not validated again.
+ * routes last sent to native code by ID; a new route object that reuses its `coordinates` array skips
+ * validating it again.
  */
 function prepareRoutes(routes: MapRoute[], sent: ReadonlyMap<string, NativeMapRoute>): NativeMapRoute[] {
   const ids = new Set<string>();
@@ -297,62 +363,60 @@ function prepareRoutes(routes: MapRoute[], sent: ReadonlyMap<string, NativeMapRo
       throw new Error('Map feature IDs must be nonempty and unique within each collection');
     }
     ids.add(route.id);
-    const prev = sent.get(route.id);
-    if (prev && prev === (route as unknown)) {
-      if (resolved) resolved.push(prev);
-      continue;
+    let prepared = preparedRoutes.get(route);
+    if (!prepared) {
+      prepared = prepareRoute(route, sent.get(route.id));
+      preparedRoutes.set(route, prepared);
     }
-    const coordinates = route.coordinates;
-    if (coordinates.length < 2) throw new Error('A route needs at least two coordinates');
-    if (prev?.coordinates !== coordinates) {
-      for (let j = 0; j < coordinates.length; j++) validateCoordinate(coordinates[j]);
-    }
-
-    let nextRoute = route as NativeMapRoute;
-    const drag = route.drag;
-    if (drag) {
-      const { anchors, anchorMarkerIds, preview } = drag;
-      if (anchors !== undefined && anchorMarkerIds === undefined && anchors.length > 0) {
-        for (let j = 0; j < anchors.length; j++) validateCoordinate(anchors[j]);
-      } else if (anchors === undefined && anchorMarkerIds === undefined && preview?.style === 'peel') {
-        // Peel previews and their simple fallback use the route endpoints.
-      } else if (anchorMarkerIds === undefined || anchors !== undefined || anchorMarkerIds.length === 0) {
-        throw new Error('A draggable route needs either anchors or anchorMarkerIds');
-      } else {
-        const seen = new Set<string>();
-        for (let j = 0; j < anchorMarkerIds.length; j++) {
-          const anchorId = anchorMarkerIds[j];
-          if (typeof anchorId !== 'string' || anchorId.length === 0 || seen.has(anchorId)) {
-            throw new Error('Drag anchor marker IDs must be nonempty and unique');
-          }
-          seen.add(anchorId);
-        }
-      }
-      if (preview) {
-        const nativePreview = preparePreview(preview);
-        if (nativePreview !== preview) {
-          nextRoute = { ...route, drag: { ...drag, preview: nativePreview } } as NativeMapRoute;
-          if (!resolved) resolved = (routes as NativeMapRoute[]).slice(0, i);
-        }
-      }
-    }
-    const strokeColor = prepareStroke(route);
-    if (strokeColor !== route.strokeColor) {
-      nextRoute = { ...nextRoute, strokeColor };
-      if (!resolved) resolved = (routes as NativeMapRoute[]).slice(0, i);
-    }
-    const spans = prepareSpans(route);
-    if (spans !== route.spans) {
-      nextRoute = { ...nextRoute, spans };
-      if (!resolved) resolved = (routes as NativeMapRoute[]).slice(0, i);
-    }
-    if (route.zIndex !== undefined && !Number.isFinite(route.zIndex)) throw new Error('Route zIndex must be finite');
-    if (route.hitSlop !== undefined && (!Number.isFinite(route.hitSlop) || route.hitSlop < 0)) {
-      throw new Error('Route hitSlop must be finite and nonnegative');
-    }
-    if (resolved) resolved.push(nextRoute);
+    if (!resolved && prepared !== (route as unknown)) resolved = (routes as NativeMapRoute[]).slice(0, i);
+    if (resolved) resolved.push(prepared);
   }
   return resolved ?? (routes as NativeMapRoute[]);
+}
+
+function prepareRoute(route: MapRoute, prev: NativeMapRoute | undefined): NativeMapRoute {
+  const coordinates = route.coordinates;
+  if (coordinates.length < 2) throw new Error('A route needs at least two coordinates');
+  if (prev?.coordinates !== coordinates) {
+    for (let j = 0; j < coordinates.length; j++) validateCoordinate(coordinates[j]);
+  }
+
+  let nextRoute = route as NativeMapRoute;
+  const drag = route.drag;
+  if (drag) {
+    const { anchors, anchorMarkerIds, preview } = drag;
+    if (anchors !== undefined && anchorMarkerIds === undefined && anchors.length > 0) {
+      for (let j = 0; j < anchors.length; j++) validateCoordinate(anchors[j]);
+    } else if (anchors === undefined && anchorMarkerIds === undefined && preview?.style === 'peel') {
+      // Peel previews and their simple fallback use the route endpoints.
+    } else if (anchorMarkerIds === undefined || anchors !== undefined || anchorMarkerIds.length === 0) {
+      throw new Error('A draggable route needs either anchors or anchorMarkerIds');
+    } else {
+      const seen = new Set<string>();
+      for (let j = 0; j < anchorMarkerIds.length; j++) {
+        const anchorId = anchorMarkerIds[j];
+        if (typeof anchorId !== 'string' || anchorId.length === 0 || seen.has(anchorId)) {
+          throw new Error('Drag anchor marker IDs must be nonempty and unique');
+        }
+        seen.add(anchorId);
+      }
+    }
+    if (preview) {
+      const nativePreview = preparePreview(preview);
+      if (nativePreview !== preview) {
+        nextRoute = { ...route, drag: { ...drag, preview: nativePreview } } as NativeMapRoute;
+      }
+    }
+  }
+  const strokeColor = prepareStroke(route);
+  if (strokeColor !== route.strokeColor) nextRoute = { ...nextRoute, strokeColor };
+  const spans = prepareSpans(route);
+  if (spans !== route.spans) nextRoute = { ...nextRoute, spans };
+  if (route.zIndex !== undefined && !Number.isFinite(route.zIndex)) throw new Error('Route zIndex must be finite');
+  if (route.hitSlop !== undefined && (!Number.isFinite(route.hitSlop) || route.hitSlop < 0)) {
+    throw new Error('Route hitSlop must be finite and nonnegative');
+  }
+  return nextRoute;
 }
 
 /** Native spans by public array, so an unchanged array keeps its native identity. */
