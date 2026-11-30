@@ -61,7 +61,9 @@ Task 17 passed the root and example TypeScript checks, shared C++ tests, Android
 
 ## Android
 
-With the example dependencies installed, set `GOOGLE_MAPS_ANDROID_API_KEY` in the build environment and run `npm run android` from `example/`. The example exercises marker prop updates, surface detach and reattach, projection, and snapshots.
+With the example dependencies installed, set `GOOGLE_MAPS_ANDROID_API_KEY` in the build environment and run `npm run android` from `example/`. The example exercises marker prop updates, surface remounting, projection, and snapshots.
+
+To check native reattachment, place `MapSurface` directly in a stack screen configured to detach inactive screens while keeping them mounted. Push another screen, then go back without resizing the map. Verify that the map fills the screen again and that readiness, features, and taps return. Repeat the round trip with the same mounted screen.
 
 Start Metro separately with `npm run start` or `npm run starte` (LAN), both on port 8088. Use `npm run android:emulator` for an x86_64 emulator, or `npm run android:release` to assemble an ARM64 release APK. The debug commands install to a matching online device when available. Pass `-- -Device SERIAL` to select a device. With the map open, `npm run android:lifecycle` checks that the process survives backgrounding and resuming. Verify the map still responds on the device.
 
@@ -127,7 +129,7 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 **Hits and events**
 - [ ] Query at start returns the start marker first and the routes through it; Query last tap reports the features at the last tap (all).
 - [ ] Tapping a restaurant or other POI fills `onPoiTap` and leaves `onTap` unchanged; Google reports a place ID (all; MapKit place IDs need iOS 18).
-- [ ] Detach map and Attach map restore readiness, features, and events (all).
+- [ ] Detach map and Attach map remount the surface and restore readiness, features, and events (all).
 
 Coverage for marker changes, route changes, and color spans: the wrapper diff test, the route span math on Windows, and both typechecks pass. `MarkerStoreTest` has not run. No native build, device, or simulator check has run for this work on any provider. Whether Android cuts a fractional span start inside a segment is unverified.
 

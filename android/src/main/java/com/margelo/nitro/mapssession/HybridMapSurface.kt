@@ -158,13 +158,16 @@ class HybridMapSurface @JvmOverloads constructor(
       MapView(context, GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(target.toLatLng(), it.zoom.toFloat())))
     } ?: MapView(context)
     nativeMapView = view
-    checkNotNull(host).addView(
+    val container = checkNotNull(host)
+    container.addView(
       view,
       FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT),
     )
     view.onCreate(null)
     view.onStart()
     if (context.lifecycleState == LifecycleState.RESUMED) resumeMap()
+    // React Native may keep the host's bounds on reattach without laying out the new child.
+    container.layoutInPlace()
     view.getMapAsync { liveMap ->
       if (nativeMapView !== view || dropped) return@getMapAsync
       map = liveMap
@@ -888,8 +891,37 @@ class HybridMapSurface @JvmOverloads constructor(
       emitTap = { event -> onTap?.invoke(event) },
     ).apply { onDrag = this@HybridMapSurface.onDrag }
 
+    private var layoutPending = false
+    private val layoutTask = Runnable { layoutInPlace() }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean =
       drag.dispatchTouch(event)
+
+    // React Native's parents ignore requestLayout, so lay out MapView's own changes here.
+    // The attachment check also covers calls from FrameLayout's constructor, before layoutTask exists.
+    override fun requestLayout() {
+      super.requestLayout()
+      if (layoutPending || !isAttachedToWindow) return
+      layoutPending = true
+      post(layoutTask)
+    }
+
+    private fun cancelLayout() {
+      if (!layoutPending) return
+      layoutPending = false
+      removeCallbacks(layoutTask)
+    }
+
+    /** Measures and lays out the children within the current bounds. */
+    fun layoutInPlace() {
+      cancelLayout()
+      if (width <= 0 || height <= 0) return
+      measure(
+        MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+        MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+      )
+      layout(left, top, right, bottom)
+    }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
       super.onLayout(changed, left, top, right, bottom)
@@ -923,6 +955,7 @@ class HybridMapSurface @JvmOverloads constructor(
       attached = false
       reactContext?.removeLifecycleEventListener(this@HybridMapSurface)
       releaseMap()
+      cancelLayout()
       super.onDetachedFromWindow()
     }
   }
