@@ -268,8 +268,15 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     _ gestureRecognizer: UIGestureRecognizer,
     shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
   ) -> Bool {
-    (gestureRecognizer === tap || otherGestureRecognizer === tap)
-      && gestureRecognizer !== recognizer && otherGestureRecognizer !== recognizer
+    if gestureRecognizer === tap || otherGestureRecognizer === tap {
+      return gestureRecognizer !== recognizer && otherGestureRecognizer !== recognizer
+    }
+    // The SDK's own recognizers sit inside the map view and would otherwise keep the long press from
+    // recognizing. Once it begins, `suspendCameraGestures` stops the camera gestures. SDK taps stay
+    // exclusive so the long press cancels them instead of letting them fire on release.
+    guard gestureRecognizer === recognizer, !(otherGestureRecognizer is UITapGestureRecognizer),
+          let mapView = presenter?.view, let otherView = otherGestureRecognizer.view else { return false }
+    return otherView !== mapView && otherView.isDescendant(of: mapView)
   }
 
   var isActive: Bool { active != nil }
