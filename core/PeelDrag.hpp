@@ -13,8 +13,10 @@ struct PeelReleaseSession;
 extern "C" {
 size_t peelReleaseOutputBytes(size_t pointCount) noexcept;
 PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
-                                    float pressX, float pressY, float targetX, float targetY) noexcept;
-bool peelReleaseStep(const PeelReleaseSession* session, float targetX, float targetY,
+                                     const float* stopXY, size_t stopCount,
+                                     bool reattach,
+                                     float pressX, float pressY, float targetX, float targetY) noexcept;
+bool peelReleaseStep(PeelReleaseSession* session, float targetX, float targetY,
                      void* output, size_t outputBytes) noexcept;
 void peelReleaseDestroy(PeelReleaseSession* session) noexcept;
 }

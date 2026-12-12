@@ -17,7 +17,8 @@ import com.facebook.proguard.annotations.DoNotStrip
 @Keep
 enum class DragPreviewStyle(@DoNotStrip @Keep val value: Int) {
   SIMPLE(0),
-  PEEL(1);
+  PEEL(1),
+  MAGNETIC(2);
 
   companion object
 }

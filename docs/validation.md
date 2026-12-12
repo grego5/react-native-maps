@@ -115,7 +115,7 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] During a route drag, changing a connected marker's image keeps the drag, and moving that marker cancels it (all).
 
 **Routes**
-- [ ] The example starts with Progressive peel selected for route dragging. Use Simple in the Routes controls to verify the straight-cord preview.
+- [ ] The example starts with Peel selected for route dragging. Use Simple and Magnetic in the Routes controls to verify straight-cord and reattaching peel previews.
 - [ ] The green connector draws 8-point dashes with 6-point gaps, and the toggle switches it between solid and dashed in place (all; G-i rescales on idle).
 - [ ] Long-pressing the orange route draws solid red connectors from the start and finish markers to the bundled pin, 8 points right of and 44 points above the finger. A standalone pin drag uses the default 32-point lift (all).
 - [ ] Drag the preview past the map edges and across the controls below it. The connectors, preview image, and default dot are clipped at the map viewport (all).

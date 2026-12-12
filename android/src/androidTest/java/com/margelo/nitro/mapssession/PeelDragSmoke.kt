@@ -43,7 +43,7 @@ class PeelDragSmoke : Instrumentation() {
     val targets = press + 4
     check(expected.size == fixture[targets - 1].toInt())
     fun open(buffer: ByteBuffer): Long = PeelDragBridge.startRelease(
-      route, fixture[press].toFloat(), fixture[press + 1].toFloat(),
+      route, null, true, fixture[press].toFloat(), fixture[press + 1].toFloat(),
       fixture[targets + 1].toFloat(), fixture[targets + 2].toFloat(), buffer,
     )
 

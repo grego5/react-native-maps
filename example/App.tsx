@@ -147,7 +147,7 @@ const routes: MapRoute[] = [
   },
 ];
 
-type PreviewMode = 'simple' | 'peel';
+type PreviewMode = 'simple' | 'peel' | 'magnetic';
 
 // Progress span starts on the three-point `route-outline`; `from` stays below 2.
 const progressStops: (RouteSpan[] | undefined)[] = [0, 0.5, 1.5].map((from) => [{ from, strokeColor: '#007AFF' }]);
@@ -163,7 +163,7 @@ function demoRoutes(mode: PreviewMode, dashed: boolean, multiple: boolean, spans
     if (route.id === 'route' && mode !== 'simple') {
       return {
         ...route,
-        drag: { preview: { ...routePreview, style: 'peel' } },
+        drag: { preview: { ...routePreview, style: mode } },
       };
     }
     if (route.id === 'connector' && !dashed) {
@@ -572,7 +572,8 @@ function MapDemo() {
               <>
                 <Row>
                   <Button title="Simple" onPress={() => setPreviewMode('simple')} />
-                  <Button title="Progressive peel" onPress={() => setPreviewMode('peel')} />
+                  <Button title="Peel" onPress={() => setPreviewMode('peel')} />
+                  <Button title="Magnetic" onPress={() => setPreviewMode('magnetic')} />
                 </Row>
                 <Row>
                   <Button

@@ -159,6 +159,30 @@ internal class SurfaceDrag(
       }
     }
   }
+  private var peelSettleFrames = 0
+  private var peelMovedSinceFrame = false
+  private var peelTickScheduled = false
+  private val peelTick = object : Choreographer.FrameCallback {
+    override fun doFrame(frameTimeNanos: Long) {
+      peelTickScheduled = false
+      val drag = active ?: return
+      val cord = drag.cord ?: return
+      if (peelMovedSinceFrame) {
+        peelMovedSinceFrame = false
+      } else if (peelSettleFrames > 0) {
+        peelSettleFrames--
+        if (!PeelDragBridge.step(cord.session, drag.point.x / density, drag.point.y / density)) {
+          cancel()
+          return
+        }
+        host.invalidate()
+      }
+      if (peelSettleFrames > 0) {
+        peelTickScheduled = true
+        Choreographer.getInstance().postFrameCallback(this)
+      }
+    }
+  }
   private var captured = false
   /** True while a drag owns the current touch. */
   val isCapturing: Boolean get() = captured
@@ -195,6 +219,14 @@ internal class SurfaceDrag(
               if (!PeelDragBridge.step(it.session, tx / density, ty / density)) {
                 cancel()
                 return true
+              }
+              if (drag.preview?.style == DragPreviewStyle.PEEL) {
+                peelSettleFrames = 24
+                peelMovedSinceFrame = true
+                if (!peelTickScheduled) {
+                  peelTickScheduled = true
+                  Choreographer.getInstance().postFrameCallback(peelTick)
+                }
               }
             }
             updateHover(drag)
@@ -274,7 +306,7 @@ internal class SurfaceDrag(
       proj,
       density,
     )
-    drag.cord = route?.let { startCord(it, origin, point, proj) }
+    drag.cord = route?.let { startCord(it, drag.projectedAnchors, origin, point, proj) }
     active = drag
     host.parent?.requestDisallowInterceptTouchEvent(true)
     host.invalidate()
@@ -316,7 +348,7 @@ internal class SurfaceDrag(
     if (delta.isEmpty) return
     val config = drag.route?.drag
     val anchorIds = config?.anchorMarkerIds
-    if (anchorIds != null && config.preview?.style != DragPreviewStyle.PEEL) {
+    if (anchorIds != null) {
       val anchorsChanged = anchorIds.any { id ->
         id in delta.removed || delta.set.any { (old, new) -> new.id == id && old?.coordinate != new.coordinate }
       }
@@ -393,14 +425,19 @@ internal class SurfaceDrag(
     updateHover(drag)
   }
 
+  private fun isPeelStyle(style: DragPreviewStyle?): Boolean =
+    style == DragPreviewStyle.PEEL || style == DragPreviewStyle.MAGNETIC
+
   /** A route with marker anchors can drag once every connected marker is present. */
   private fun resolveAnchors(route: MapRoute): List<Coordinate>? {
     val config = route.drag ?: return null
-    if (config.preview?.style == DragPreviewStyle.PEEL) {
+    val ids = config.anchorMarkerIds
+    if (ids != null) return ids.map { id -> markers[id]?.coordinate ?: return null }
+    config.anchors?.let { return it.asList() }
+    if (isPeelStyle(config.preview?.style)) {
       return listOf(route.coordinates.first(), route.coordinates.last())
     }
-    val ids = config.anchorMarkerIds ?: return config.anchors?.asList()
-    return ids.map { id -> markers[id]?.coordinate ?: return null }
+    return null
   }
 
   /** Markers and routes near `point` in display points, nearest first. */
@@ -475,8 +512,8 @@ internal class SurfaceDrag(
       if (radius <= 0.0) continue
       if (forDrag) {
         val config = route.drag ?: continue
-        val available = config.preview?.style == DragPreviewStyle.PEEL ||
-          (config.anchorMarkerIds?.all { it in markers } ?: (config.anchors != null))
+        val available = config.anchorMarkerIds?.all { it in markers }
+          ?: (config.anchors != null || isPeelStyle(config.preview?.style))
         if (!available) continue
       }
       val coords = route.coordinates
@@ -543,6 +580,12 @@ internal class SurfaceDrag(
     point: PointF? = null,
   ) {
     cancelRest()
+    peelSettleFrames = 0
+    peelMovedSinceFrame = false
+    if (peelTickScheduled) {
+      peelTickScheduled = false
+      Choreographer.getInstance().removeFrameCallback(peelTick)
+    }
     val drag = active ?: return
     active = null
     if (drag.hoveredMarkerIds.isNotEmpty()) {
@@ -705,10 +748,17 @@ internal class SurfaceDrag(
     }
   }
 
-  private fun startCord(route: MapRoute, press: PointF, target: PointF, proj: Projection): Cord? {
-    val preview = route.drag?.preview ?: return null
+  private fun startCord(
+    route: MapRoute,
+    projectedAnchors: List<PointF>,
+    press: PointF,
+    target: PointF,
+    proj: Projection,
+  ): Cord? {
+    val config = route.drag ?: return null
+    val preview = config.preview ?: return null
     val color = parseHexColor(route.strokeColor) ?: DEFAULT_COLOR
-    if (preview.style != DragPreviewStyle.PEEL || !flatNorthUp() ||
+    if (!isPeelStyle(preview.style) || !flatNorthUp() ||
       route.dashPattern != null || !route.spans.isNullOrEmpty() || Color.alpha(color) != 255
     ) return null
     val xy = FloatArray(route.coordinates.size * 2)
@@ -718,11 +768,23 @@ internal class SurfaceDrag(
       xy[index * 2] = projected.x / density
       xy[index * 2 + 1] = projected.y / density
     }
+    val hasExplicitAnchors = config.anchorMarkerIds != null || config.anchors != null
+    val stops = if (hasExplicitAnchors && projectedAnchors.isNotEmpty()) {
+      FloatArray(projectedAnchors.size * 2).also { out ->
+        for (index in projectedAnchors.indices) {
+          out[index * 2] = projectedAnchors[index].x / density
+          out[index * 2 + 1] = projectedAnchors[index].y / density
+        }
+      }
+    } else {
+      null
+    }
     val bytes = PeelDragBridge.releaseOutputBytes(route.coordinates.size)
     if (bytes <= 0) return null
     val output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
     val session = PeelDragBridge.startRelease(
-      xy, press.x / density, press.y / density, target.x / density, target.y / density, output,
+      xy, stops, preview.style == DragPreviewStyle.MAGNETIC,
+      press.x / density, press.y / density, target.x / density, target.y / density, output,
     )
     if (session == 0L) return null
     for (index in xy.indices) xy[index] *= density

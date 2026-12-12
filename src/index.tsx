@@ -50,7 +50,7 @@ export type DragPreview = Omit<NativeDragPreview, 'image' | 'hoverImage' | 'stro
 export type RouteDrag = (
   | { anchors: NonNullable<NativeRouteDrag['anchors']>; anchorMarkerIds?: never; preview?: DragPreview }
   | { anchorMarkerIds: NonNullable<NativeRouteDrag['anchorMarkerIds']>; anchors?: never; preview?: DragPreview }
-  | { anchors?: never; anchorMarkerIds?: never; preview: DragPreview & { style: 'peel' } }
+  | { anchors?: never; anchorMarkerIds?: never; preview: DragPreview & { style: 'peel' | 'magnetic' } }
 );
 export type RouteSpan = Omit<NativeRouteSpan, 'strokeColor'> & { strokeColor: ColorValue };
 export type RouteAppearance = Omit<NativeRouteAppearance, 'drag' | 'strokeColor' | 'spans'> & {
@@ -290,8 +290,8 @@ function prepareStroke({ strokeColor, strokeWidth, dashPattern }: Pick<DragPrevi
 }
 
 function preparePreview(preview: DragPreview): NativeDragPreview {
-  if (preview.style !== undefined && preview.style !== 'simple' && preview.style !== 'peel') {
-    throw new Error('Drag preview style must be simple or peel');
+  if (preview.style !== undefined && preview.style !== 'simple' && preview.style !== 'peel' && preview.style !== 'magnetic') {
+    throw new Error('Drag preview style must be simple, peel, or magnetic');
   }
   const strokeColor = prepareStroke(preview);
   const image = prepareImage(preview.image);
@@ -387,8 +387,11 @@ function prepareRoute(route: MapRoute, prev: NativeMapRoute | undefined): Native
     const { anchors, anchorMarkerIds, preview } = drag;
     if (anchors !== undefined && anchorMarkerIds === undefined && anchors.length > 0) {
       for (let j = 0; j < anchors.length; j++) validateCoordinate(anchors[j]);
-    } else if (anchors === undefined && anchorMarkerIds === undefined && preview?.style === 'peel') {
-      // Peel previews and their simple fallback use the route endpoints.
+    } else if (
+      anchors === undefined && anchorMarkerIds === undefined &&
+      (preview?.style === 'peel' || preview?.style === 'magnetic')
+    ) {
+      // Peel and magnetic previews and their simple fallback use the route endpoints when anchors are omitted.
     } else if (anchorMarkerIds === undefined || anchors !== undefined || anchorMarkerIds.length === 0) {
       throw new Error('A draggable route needs either anchors or anchorMarkerIds');
     } else {

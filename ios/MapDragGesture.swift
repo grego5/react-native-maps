@@ -99,6 +99,8 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   private var active: Drag?
   private var cameraMoving = false
   private var pendingDraw: CADisplayLink?
+  private var peelSettleFrames = 0
+  private var peelMovedSinceFrame = false
   private var pendingRest: DispatchWorkItem?
   private var restoreCameraGestures: (() -> Void)?
 
@@ -180,7 +182,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   func commitMarkers(_ delta: MarkerDelta) {
     acceptedRouteIds = nil
     guard let drag = active, !delta.isEmpty else { return }
-    if let config = drag.route?.drag, config.preview?.style != .peel, let ids = config.anchorMarkerIds {
+    if let config = drag.route?.drag, let ids = config.anchorMarkerIds {
       let anchorsChanged = ids.contains { id in
         delta.removed.contains(id) || delta.set.contains { old, new in
           new.id == id && (old?.coordinate.latitude != new.coordinate.latitude
@@ -276,7 +278,7 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     // exclusive so the long press cancels them instead of letting them fire on release.
     guard gestureRecognizer === recognizer, !(otherGestureRecognizer is UITapGestureRecognizer),
           let mapView = presenter?.view, let otherView = otherGestureRecognizer.view else { return false }
-    return otherView !== mapView && otherView.isDescendant(of: mapView)
+    return otherView.isDescendant(of: mapView)
   }
 
   var isActive: Bool { active != nil }
@@ -327,10 +329,11 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
       let image = preview?.image.flatMap { previewImages[MarkerImages.Key($0)] }
       let hoverImage = preview?.hoverImage.flatMap { previewImages[MarkerImages.Key($0)] }
       let point = offsetPoint(finger, preview: preview)
+      let projectedAnchors = anchors.map { presenter.project($0.location) }
       let drag = Drag(
-        route: route, anchors: anchors, projectedAnchors: anchors.map { presenter.project($0.location) },
+        route: route, anchors: anchors, projectedAnchors: projectedAnchors,
         routeIds: routeIds, point: point, preview: preview, image: image, hoverImage: hoverImage,
-        cord: route.flatMap { startCord($0, press: finger, target: point, presenter: presenter) }
+        cord: route.flatMap { startCord($0, projectedAnchors: projectedAnchors, press: finger, target: point, presenter: presenter) }
       )
       active = drag
       style(for: drag)
@@ -350,7 +353,13 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
       if point != drag.point {
         drag.point = point
         drag.currentCoordinate = nil
-        if let cord = drag.cord, !cord.move(to: point) { cancel(); return }
+        if let cord = drag.cord {
+          if !cord.move(to: point) { cancel(); return }
+          if drag.preview?.style == .peel {
+            peelSettleFrames = 24
+            peelMovedSinceFrame = true
+          }
+        }
         updateHover()
         scheduleRest(drag)
         scheduleDraw()
@@ -371,11 +380,15 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
     }
   }
 
+  private func isPeelStyle(_ style: DragPreviewStyle?) -> Bool {
+    style == .peel || style == .magnetic
+  }
+
   private func dragRouteIds(at point: CGPoint, presenter: any MapPresenter) -> [String] {
     routeHits(routes: routeStore.routes, near: point, forDrag: true, project: presenter.project) { route in
       guard let config = route.drag else { return false }
-      if config.preview?.style == .peel { return true }
-      return config.anchorMarkerIds?.allSatisfy { self.markerStore.byId[$0] != nil } ?? (config.anchors != nil)
+      if let ids = config.anchorMarkerIds { return ids.allSatisfy { self.markerStore.byId[$0] != nil } }
+      return config.anchors != nil || self.isPeelStyle(config.preview?.style)
     }
   }
 
@@ -413,18 +426,21 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   /// A route with marker anchors can drag once every connected marker is present.
   private func resolveAnchors(_ route: StoredRoute) -> [Coordinate]? {
     guard let config = route.drag else { return nil }
-    if config.preview?.style == .peel {
+    if let ids = config.anchorMarkerIds {
+      var anchors: [Coordinate] = []
+      anchors.reserveCapacity(ids.count)
+      for id in ids {
+        guard let coordinate = markerStore.byId[id]?.coordinate else { return nil }
+        anchors.append(coordinate.mapCoordinate)
+      }
+      return anchors
+    }
+    if let anchors = config.anchors { return anchors }
+    if isPeelStyle(config.preview?.style) {
       guard let first = route.coordinates.first, let last = route.coordinates.last else { return nil }
       return [first.mapCoordinate, last.mapCoordinate]
     }
-    guard let ids = config.anchorMarkerIds else { return config.anchors }
-    var anchors: [Coordinate] = []
-    anchors.reserveCapacity(ids.count)
-    for id in ids {
-      guard let coordinate = markerStore.byId[id]?.coordinate else { return nil }
-      anchors.append(coordinate.mapCoordinate)
-    }
-    return anchors
+    return nil
   }
 
   /// Markers and routes near `point` in display points, nearest first.
@@ -488,6 +504,8 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
 
   private func finish(_ phase: MapDragPhase, match: DropTargets.Match) {
     cancelRest()
+    peelSettleFrames = 0
+    peelMovedSinceFrame = false
     guard let drag = active else { return }
     active = nil
     pendingDraw?.invalidate()
@@ -558,16 +576,39 @@ final class MapDragGesture: NSObject, UIGestureRecognizerDelegate {
   @objc private func drawOnDisplay(_ link: CADisplayLink) {
     link.invalidate()
     pendingDraw = nil
-    if let drag = active { draw(drag) }
+    guard let drag = active else { return }
+    if peelMovedSinceFrame {
+      peelMovedSinceFrame = false
+    } else if peelSettleFrames > 0, let cord = drag.cord {
+      peelSettleFrames -= 1
+      if !cord.move(to: drag.point) {
+        cancel()
+        return
+      }
+    }
+    draw(drag)
+    if active === drag, peelSettleFrames > 0 {
+      scheduleDraw()
+    }
   }
 
-  private func startCord(_ route: StoredRoute, press: CGPoint, target: CGPoint, presenter: any MapPresenter) -> Cord? {
-    guard let preview = route.drag?.preview, preview.style == .peel,
+  private func startCord(
+    _ route: StoredRoute,
+    projectedAnchors: [CGPoint],
+    press: CGPoint,
+    target: CGPoint,
+    presenter: any MapPresenter
+  ) -> Cord? {
+    guard let config = route.drag, let preview = config.preview, isPeelStyle(preview.style),
           presenter.flatNorthUp, route.dashPattern == nil, route.spans?.isEmpty != false, route.lineColor.cgColor.alpha == 1 else { return nil }
     let points = route.coordinates.map { presenter.project($0) }
     guard !points.isEmpty else { return nil }
+    let hasExplicitAnchors = config.anchorMarkerIds != nil || config.anchors != nil
+    let stops = hasExplicitAnchors ? projectedAnchors.flatMap { [Float($0.x), Float($0.y)] } : []
     guard let bridge = PeelDragBridge(
       route: points.flatMap { [Float($0.x), Float($0.y)] },
+      stops: stops,
+      reattach: preview.style == .magnetic,
       pressX: Float(press.x), pressY: Float(press.y),
       targetX: Float(target.x), targetY: Float(target.y)
     ) else { return nil }

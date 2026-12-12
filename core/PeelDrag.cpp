@@ -53,6 +53,13 @@ struct PeelReleaseSession {
   double r0;
   double leftLimit;
   double rightLimit;
+  bool reattach = true;
+  double maxLeftU = 0;
+  double maxRightU = 0;
+  double maxShaping = 0;
+  Point flowPos{};
+  Point flowVel{};
+  Point flowLag{};
   size_t pointCount;
   size_t outputBytes;
 
@@ -84,8 +91,8 @@ double smoothstep(double t) {
   return t * t * (3 - 2 * t);
 }
 
-double peelDistance(const PeelReleaseSession& session, double direction, double limit, Point target) {
-  const double u0 = std::min(limit, initialPeelSpan);
+double peelDistance(const PeelReleaseSession& session, double direction, double limit, double minU, Point target) {
+  const double u0 = std::min(limit, std::max(minU, initialPeelSpan));
   if (u0 >= limit) return limit;
 
   // Triangle inequality keeps |d/du ||target - P(u)|| | <= 1 everywhere, so
@@ -146,6 +153,7 @@ struct LegCubic {
   double alignment;
   double perpLen;
   double freeTangent;
+  double shrinkEase;
 
   Point point(double u) const {
     const double v = 1 - u;
@@ -163,7 +171,7 @@ LegCubic makeLegCubic(const PeelReleaseSession& session, double seam, double pee
   const double span = session.grabDistance - seam;
   const Point chord = target - anchor;
   const double chordLen = length(chord);
-  if (chordLen < 1e-6) return {seam, span, anchor, anchor, anchor, target, {}, 1.0, 0.0, 1.0};
+  if (chordLen < 1e-6) return {seam, span, anchor, anchor, anchor, target, {}, 1.0, 0.0, 1.0, 0.0};
 
   const Point cHat = chord * (1.0 / chordLen);
   const double intoSign = std::copysign(1.0, span);
@@ -207,38 +215,57 @@ LegCubic makeLegCubic(const PeelReleaseSession& session, double seam, double pee
   // the chord to the opposite side from intoLift (wrapping over a convex peak),
   // straighten the base leg so it never domes outward or jumps when grab crosses the chord.
   const double bulgeSide = cHat.x * intoLift.y - cHat.y * intoLift.x;
-  const double bulgeSign = bulgeSide >= 0 ? 1.0 : -1.0;
-  const double segStart = std::min(seam, session.grabDistance);
-  const double segEnd = std::max(seam, session.grabDistance);
-  const double baseSide = std::abs(bulgeSide);
-  double minSegSide = baseSide;
-  auto segIt = std::upper_bound(session.route.begin(), session.route.end(), segStart,
-      [](double value, const PeelReleaseSession::Vertex& vertex) { return value < vertex.distance; });
-  if (segIt == session.route.begin()) ++segIt;
-  for (; segIt != session.route.end(); ++segIt) {
-    const auto& a = *(segIt - 1);
-    const auto& b = *segIt;
-    if (a.distance >= segEnd) break;
-    const Point seg = (b.point - a.point) * intoSign;
-    const double segLen = length(seg);
-    if (segLen < 1e-6) continue;
-    const double segSide = ((cHat.x * seg.y - cHat.y * seg.x) / segLen) * bulgeSign;
-    const double overlap = std::min(b.distance, segEnd) - std::max(a.distance, segStart);
-    const double segWeight = smoothstep(overlap / 12.0);
-    minSegSide = std::min(minSegSide, baseSide + (segSide - baseSide) * segWeight);
+  const double outwardGate = smoothstep((alignment + 0.1) / 0.3) *
+                             smoothstep(std::abs(bulgeSide) / 0.05);
+  double outward = 0;
+  if (outwardGate > 0) {
+    const double bulgeSign = bulgeSide >= 0 ? 1.0 : -1.0;
+    const double segStart = std::min(seam, session.grabDistance);
+    const double segEnd = std::max(seam, session.grabDistance);
+    const double baseSide = std::abs(bulgeSide);
+    double minSegSide = baseSide;
+    auto segIt = std::upper_bound(session.route.begin(), session.route.end(), segStart,
+        [](double value, const PeelReleaseSession::Vertex& vertex) { return value < vertex.distance; });
+    if (segIt == session.route.begin()) ++segIt;
+    for (; segIt != session.route.end(); ++segIt) {
+      const auto& a = *(segIt - 1);
+      const auto& b = *segIt;
+      if (a.distance >= segEnd) break;
+      const Point seg = (b.point - a.point) * intoSign;
+      const double segLen = length(seg);
+      if (segLen < 1e-6) continue;
+      const double segSide = ((cHat.x * seg.y - cHat.y * seg.x) / segLen) * bulgeSign;
+      const double overlap = std::min(b.distance, segEnd) - std::max(a.distance, segStart);
+      const double segWeight = smoothstep(overlap / 12.0);
+      minSegSide = std::min(minSegSide, baseSide + (segSide - baseSide) * segWeight);
+    }
+    outward = smoothstep((-minSegSide) / 0.12) * outwardGate;
   }
-  const double outward = smoothstep((-minSegSide) / 0.12) *
-                         smoothstep((alignment + 0.1) / 0.3) *
-                         smoothstep(std::abs(bulgeSide) / 0.05);
-  const Point p1Straight = anchor + chord * (1.0 / 3.0);
-  const Point p2Straight = target - chord * (1.0 / 3.0);
-  const Point p1Shaped = p1Curve + (p1Straight - p1Curve) * outward;
-  const Point p2Shaped = p2Curve + (p2Straight - p2Curve) * outward;
+  // In monotonic peel, ease a shrinking/short leg smoothly toward a straight line so
+  // the short side never holds a forced hook or flips sharply across the inflection line.
+  const double shrinkEase = session.reattach
+      ? 1.0
+      : smoothstep((chordLen / std::max(peeledU, 1.0) - 0.15) / 0.85) * smoothstep(chordLen / 36.0);
+  const double curveWeight = (1.0 - outward) * shrinkEase;
+  Point flowOffset{};
+  if (!session.reattach) {
+    const Point perpLag = session.flowLag - cHat * dot(session.flowLag, cHat);
+    const double lagLen = length(perpLag);
+    const double maxDeflect = std::min(chordLen * 0.30, 42.0);
+    if (lagLen > 1e-6 && maxDeflect > 0) {
+      const double amount = maxDeflect * (lagLen / (lagLen + 26.0));
+      flowOffset = perpLag * (amount / lagLen);
+    }
+  }
+  const Point p1Straight = anchor + chord * (1.0 / 3.0) + flowOffset * 0.75;
+  const Point p2Straight = target - chord * (1.0 / 3.0) + flowOffset * 1.15;
+  const Point p1Shaped = p1Straight + (p1Curve - p1Straight) * curveWeight;
+  const Point p2Shaped = p2Straight + (p2Curve - p2Straight) * curveWeight;
 
-  const Point bow = boundaryEase < 1 ? slackBow(session, anchor, target, seam) : Point{};
-  const Point p1Boundary = anchor + chord * (1.0 / 3.0) + bow * (2.0 / 3.0);
-  const Point p2Boundary = target - chord * (1.0 / 3.0) + bow * (2.0 / 3.0);
-  const double freeTangent = 1.0 - boundaryEase * (1.0 - outward);
+  const Point bow = (session.reattach && boundaryEase < 1) ? slackBow(session, anchor, target, seam) : Point{};
+  const Point p1Boundary = p1Straight + bow * (2.0 / 3.0);
+  const Point p2Boundary = p2Straight + bow * (2.0 / 3.0);
+  const double freeTangent = 1.0 - boundaryEase * curveWeight;
 
   return {
     seam,
@@ -250,7 +277,8 @@ LegCubic makeLegCubic(const PeelReleaseSession& session, double seam, double pee
     intoLift,
     alignment,
     perpLen,
-    freeTangent
+    freeTangent,
+    shrinkEase
   };
 }
 
@@ -262,7 +290,7 @@ LegCubic avoidOtherLeg(const LegCubic& leg, const LegCubic& other) {
   if (chordLen < 1e-6) return leg;
 
   const double otherUturn = smoothstep((0.15 - other.alignment) / 0.45);
-  const double otherLoopEase = smoothstep(other.perpLen / 12.0);
+  const double otherLoopEase = smoothstep(other.perpLen / 12.0) * other.shrinkEase;
   if (otherUturn <= 0 || otherLoopEase <= 0) return leg;
 
   const Point otherChord = other.p3 - other.p0;
@@ -319,10 +347,48 @@ LegCubic avoidOtherLeg(const LegCubic& leg, const LegCubic& other) {
   return shifted;
 }
 
-void writeReleaseFrame(const PeelReleaseSession& session, Point target, void* output) {
+double projectDistance(const std::vector<PeelReleaseSession::Vertex>& route, Point point) {
+  double nearest = std::numeric_limits<double>::infinity();
+  double distance = 0;
+  for (size_t i = 1; i < route.size(); ++i) {
+    const auto& a = route[i - 1];
+    const auto& b = route[i];
+    const double t = projection(point, a.point, b.point);
+    const double d = length(point - (a.point + (b.point - a.point) * t));
+    if (d < nearest) {
+      nearest = d;
+      distance = a.distance + t * (b.distance - a.distance);
+    }
+  }
+  return distance;
+}
+
+void writeReleaseFrame(PeelReleaseSession& session, Point target, void* output) {
   const Point displacement = target - session.grab;
-  const double leftU = peelDistance(session, -1, session.leftLimit, target);
-  const double rightU = peelDistance(session, 1, session.rightLimit, target);
+  const double minLeftU = session.reattach ? 0.0 : session.maxLeftU;
+  const double minRightU = session.reattach ? 0.0 : session.maxRightU;
+  const double leftU = peelDistance(session, -1, session.leftLimit, minLeftU, target);
+  const double rightU = peelDistance(session, 1, session.rightLimit, minRightU, target);
+  double shaping = smoothstep(length(target - session.grab) / releaseRampDistance);
+  if (!session.reattach) {
+    // Lightly underdamped spring (zeta ~ 0.60 at 60 Hz): visible elastic follow + crisp settle.
+    constexpr double dt = 1.0 / 60.0;
+    constexpr double stiffness = 280.0;
+    constexpr double damping = 20.0;
+    Point lag = session.flowPos - target;
+    const double lagDist = length(lag);
+    if (lagDist > 200.0) {
+      session.flowPos = target + lag * (200.0 / lagDist);
+    }
+    const Point accel = (target - session.flowPos) * stiffness - session.flowVel * damping;
+    session.flowVel = session.flowVel + accel * dt;
+    session.flowPos = session.flowPos + session.flowVel * dt;
+    session.flowLag = session.flowPos - target;
+    session.maxLeftU = leftU;
+    session.maxRightU = rightU;
+    session.maxShaping = std::max(session.maxShaping, shaping);
+    shaping = session.maxShaping;
+  }
   const double leftEnd = session.grabDistance - leftU;
   const double rightEnd = session.grabDistance + rightU;
 
@@ -334,7 +400,6 @@ void writeReleaseFrame(const PeelReleaseSession& session, Point target, void* ou
   const LegCubic baseRight = makeLegCubic(session, rightEnd, rightU, session.rightLimit, anchorGap, rightAnchor, target);
   const LegCubic leftLeg = avoidOtherLeg(baseLeft, baseRight);
   const LegCubic rightLeg = avoidOtherLeg(baseRight, baseLeft);
-  const double shaping = smoothstep(length(target - session.grab) / releaseRampDistance);
 
   uint32_t leftHeldCount = 0;
   if (leftEnd > 0) {
@@ -366,7 +431,7 @@ void writeReleaseFrame(const PeelReleaseSession& session, Point target, void* ou
     ++count;
   };
 
-  if (shaping >= 1.0) {
+  if (shaping >= 1.0 || leftEnd >= rightEnd) {
     appendCurve(leftLeg.p1, leftLeg.p2, target);
     appendCurve(rightLeg.p2, rightLeg.p1, rightAnchor);
   } else {
@@ -425,9 +490,14 @@ size_t peelReleaseOutputBytes(size_t pointCount) noexcept {
 }
 
 PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
-                                    float pressX, float pressY, float targetX, float targetY) noexcept {
+                                     const float* stopXY, size_t stopCount,
+                                     bool reattach,
+                                     float pressX, float pressY, float targetX, float targetY) noexcept {
   const Point press{pressX, pressY}, target{targetX, targetY};
-  if (!routeXY || !peelReleaseOutputBytes(pointCount) || !valid(press) || !valid(target)) return nullptr;
+  if (!routeXY || (stopCount > 0 && !stopXY) || !peelReleaseOutputBytes(pointCount) ||
+      !valid(press) || !valid(target)) {
+    return nullptr;
+  }
   try {
     auto session = std::make_unique<PeelReleaseSession>();
     session->route.reserve(pointCount);
@@ -443,25 +513,24 @@ PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
       if (distance > previous.distance) session->route.push_back({point, distance, i});
     }
     if (session->route.size() < 2) return nullptr;
-    double nearest = std::numeric_limits<double>::infinity();
-    double grabDistance = 0;
-    for (size_t i = 1; i < session->route.size(); ++i) {
-      const auto& a = session->route[i - 1];
-      const auto& b = session->route[i];
-      const double t = projection(press, a.point, b.point);
-      const double distance = length(press - (a.point + (b.point - a.point) * t));
-      if (distance < nearest) {
-        nearest = distance;
-        grabDistance = a.distance + t * (b.distance - a.distance);
-      }
-    }
     const double total = session->route.back().distance;
     const double inset = std::min(0.01, total / 4);
-    session->grabDistance = std::clamp(grabDistance, inset, total - inset);
+    session->grabDistance = std::clamp(projectDistance(session->route, press), inset, total - inset);
     session->grab = session->pointAt(session->grabDistance);
     session->r0 = length(target - session->grab);
-    session->leftLimit = session->grabDistance;
-    session->rightLimit = total - session->grabDistance;
+    double leftStop = 0;
+    double rightStop = total;
+    for (size_t i = 0; i < stopCount; ++i) {
+      const Point stop{stopXY[2 * i], stopXY[2 * i + 1]};
+      if (!valid(stop)) return nullptr;
+      const double d = projectDistance(session->route, stop);
+      if (d <= session->grabDistance) leftStop = std::max(leftStop, d);
+      if (d >= session->grabDistance) rightStop = std::min(rightStop, d);
+    }
+    session->leftLimit = session->grabDistance - leftStop;
+    session->rightLimit = rightStop - session->grabDistance;
+    session->reattach = reattach;
+    session->flowPos = target;
     session->pointCount = pointCount;
     session->outputBytes = peelReleaseOutputBytes(pointCount);
     return session.release();
@@ -470,7 +539,7 @@ PeelReleaseSession* peelReleaseStart(const float* routeXY, size_t pointCount,
   }
 }
 
-bool peelReleaseStep(const PeelReleaseSession* session, float targetX, float targetY,
+bool peelReleaseStep(PeelReleaseSession* session, float targetX, float targetY,
                      void* output, size_t outputBytes) noexcept {
   const Point target{targetX, targetY};
   if (!session || !output || outputBytes < session->outputBytes || !valid(target)) return false;

@@ -8,7 +8,8 @@ internal object PeelDragBridge {
   external fun releaseOutputBytes(pointCount: Int): Int
 
   external fun startRelease(
-    route: FloatArray, pressX: Float, pressY: Float,
+    route: FloatArray, stops: FloatArray?, reattach: Boolean,
+    pressX: Float, pressY: Float,
     targetX: Float, targetY: Float, output: ByteBuffer,
   ): Long
 

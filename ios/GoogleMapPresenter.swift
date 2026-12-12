@@ -15,6 +15,7 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     var baseAnchor = CGPoint(x: 0.5, y: 1)
     var hoverAnchor: CGPoint?
     var appliedAnchor = CGPoint(x: 0.5, y: 1)
+    var appliedIcon: UIImage?
     var rank: Int32 = 0
     var hoverIconRequest: IconRequest?
     var hoverBitmap: UIImage?
@@ -219,7 +220,15 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
     } else {
       nextAnchor = baseAnchor
     }
-    marker.icon = ownHover ?? fallbackHover ?? markerBitmaps[id]
+    let nextIcon = ownHover ?? fallbackHover ?? markerBitmaps[id]
+    if let state {
+      if state.appliedIcon !== nextIcon {
+        state.appliedIcon = nextIcon
+        marker.icon = nextIcon
+      }
+    } else {
+      marker.icon = nextIcon
+    }
     if state?.appliedAnchor != nextAnchor || marker.groundAnchor != nextAnchor {
       state?.appliedAnchor = nextAnchor
       marker.groundAnchor = nextAnchor

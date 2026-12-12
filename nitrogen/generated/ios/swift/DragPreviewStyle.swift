@@ -21,6 +21,8 @@ public extension DragPreviewStyle {
         self = .simple
       case "peel":
         self = .peel
+      case "magnetic":
+        self = .magnetic
       default:
         return nil
     }
@@ -35,6 +37,8 @@ public extension DragPreviewStyle {
         return "simple"
       case .peel:
         return "peel"
+      case .magnetic:
+        return "magnetic"
     }
   }
 }

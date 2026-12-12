@@ -82,7 +82,7 @@ function start(next) {
   model.HEAPF32.set(xy, input / 4);
   const nextBytes = model._peelReleaseOutputBytes(next.route.length);
   const nextOutput = nextBytes && model._malloc(nextBytes);
-  const argumentsForStart = [input, next.route.length, ...next.press, ...next.targets[0].slice(1)];
+  const argumentsForStart = [input, next.route.length, 0, 0, 1, ...next.press, ...next.targets[0].slice(1)];
   const nextSession = nextOutput && model._peelReleaseStart(...argumentsForStart);
   model._free(input);
   if (!nextSession) {

@@ -31,6 +31,7 @@ namespace margelo::nitro::mapssession {
   enum class DragPreviewStyle {
     SIMPLE      SWIFT_NAME(simple) = 0,
     PEEL      SWIFT_NAME(peel) = 1,
+    MAGNETIC      SWIFT_NAME(magnetic) = 2,
   } CLOSED_ENUM;
 
 } // namespace margelo::nitro::mapssession
@@ -45,6 +46,7 @@ namespace margelo::nitro {
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("simple"): return margelo::nitro::mapssession::DragPreviewStyle::SIMPLE;
         case hashString("peel"): return margelo::nitro::mapssession::DragPreviewStyle::PEEL;
+        case hashString("magnetic"): return margelo::nitro::mapssession::DragPreviewStyle::MAGNETIC;
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert \"" + unionValue + "\" to enum DragPreviewStyle - invalid value!");
       }
@@ -53,6 +55,7 @@ namespace margelo::nitro {
       switch (arg) {
         case margelo::nitro::mapssession::DragPreviewStyle::SIMPLE: return JSIConverter<std::string>::toJSI(runtime, "simple");
         case margelo::nitro::mapssession::DragPreviewStyle::PEEL: return JSIConverter<std::string>::toJSI(runtime, "peel");
+        case margelo::nitro::mapssession::DragPreviewStyle::MAGNETIC: return JSIConverter<std::string>::toJSI(runtime, "magnetic");
         default: [[unlikely]]
           throw std::invalid_argument("Cannot convert DragPreviewStyle to JS - invalid value: "
                                     + std::to_string(static_cast<int>(arg)) + "!");
@@ -66,6 +69,7 @@ namespace margelo::nitro {
       switch (hashString(unionValue.c_str(), unionValue.size())) {
         case hashString("simple"):
         case hashString("peel"):
+        case hashString("magnetic"):
           return true;
         default:
           return false;

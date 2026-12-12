@@ -19,11 +19,13 @@ jint releaseOutputBytes(JNIEnv*, jobject, jint count) {
   return bytes <= static_cast<size_t>(std::numeric_limits<jint>::max()) ? static_cast<jint>(bytes) : 0;
 }
 
-jlong startRelease(JNIEnv* env, jobject, jfloatArray route, jfloat pressX, jfloat pressY,
-                   jfloat targetX, jfloat targetY, jobject buffer) {
+jlong startRelease(JNIEnv* env, jobject, jfloatArray route, jfloatArray stops, jboolean reattach,
+                   jfloat pressX, jfloat pressY, jfloat targetX, jfloat targetY, jobject buffer) {
   if (!route || !buffer) return 0;
   const jsize values = env->GetArrayLength(route);
   if (values < 4 || values % 2 != 0) return 0;
+  const jsize stopValues = stops ? env->GetArrayLength(stops) : 0;
+  if (stopValues % 2 != 0) return 0;
   void* data = env->GetDirectBufferAddress(buffer);
   const size_t bytes = releaseOutputBytes(env, nullptr, values / 2);
   if (!data || bytes == 0 || env->GetDirectBufferCapacity(buffer) < static_cast<jlong>(bytes)) return 0;
@@ -34,14 +36,18 @@ jlong startRelease(JNIEnv* env, jobject, jfloatArray route, jfloat pressX, jfloa
   if (!session->buffer) return 0;
 
   jfloat* points = env->GetFloatArrayElements(route, nullptr);
-  if (points) {
-    session->release = peelReleaseStart(points, values / 2, pressX, pressY, targetX, targetY);
+  jfloat* stopPoints = (points && stopValues > 0) ? env->GetFloatArrayElements(stops, nullptr) : nullptr;
+  if (points && (stopValues == 0 || stopPoints)) {
+    session->release = peelReleaseStart(
+        points, values / 2, stopPoints, stopValues / 2, reattach != JNI_FALSE,
+        pressX, pressY, targetX, targetY);
     if (session->release && !peelReleaseStep(session->release, targetX, targetY, data, bytes)) {
       peelReleaseDestroy(session->release);
       session->release = nullptr;
     }
-    env->ReleaseFloatArrayElements(route, points, JNI_ABORT);
   }
+  if (stopPoints) env->ReleaseFloatArrayElements(stops, stopPoints, JNI_ABORT);
+  if (points) env->ReleaseFloatArrayElements(route, points, JNI_ABORT);
   if (!session->release) {
     env->DeleteGlobalRef(session->buffer);
     return 0;
@@ -69,7 +75,7 @@ void registerPeelDragNatives() {
   facebook::jni::registerNatives(
       "com/margelo/nitro/mapssession/PeelDragBridge",
       {makeNativeMethod("releaseOutputBytes", "(I)I", releaseOutputBytes),
-       makeNativeMethod("startRelease", "([FFFFFLjava/nio/ByteBuffer;)J", startRelease),
+       makeNativeMethod("startRelease", "([F[FZFFFFLjava/nio/ByteBuffer;)J", startRelease),
        makeNativeMethod("step", "(JFF)Z", step),
        makeNativeMethod("destroy", "(J)V", destroy)});
 }

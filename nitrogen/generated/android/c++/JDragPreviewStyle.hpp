@@ -48,6 +48,9 @@ namespace margelo::nitro::mapssession {
         case DragPreviewStyle::PEEL:
           static const auto fieldPEEL = clazz->getStaticField<JDragPreviewStyle>("PEEL");
           return clazz->getStaticFieldValue(fieldPEEL);
+        case DragPreviewStyle::MAGNETIC:
+          static const auto fieldMAGNETIC = clazz->getStaticField<JDragPreviewStyle>("MAGNETIC");
+          return clazz->getStaticFieldValue(fieldMAGNETIC);
         default:
           std::string stringValue = std::to_string(static_cast<int>(value));
           throw std::invalid_argument("Invalid enum value (" + stringValue + "!");

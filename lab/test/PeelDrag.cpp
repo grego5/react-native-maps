@@ -194,8 +194,8 @@ void runReleaseReplay(const Replay& replay, bool dump = false) {
   const auto& route = replay.route;
   const size_t count = route.size() / 2;
   const Point first = replay.targets.front();
-  auto* sparse = peelReleaseStart(route.data(), count, replay.press.x, replay.press.y, first.x, first.y);
-  auto* dense = peelReleaseStart(route.data(), count, replay.press.x, replay.press.y, first.x, first.y);
+  auto* sparse = peelReleaseStart(route.data(), count, nullptr, 0, true, replay.press.x, replay.press.y, first.x, first.y);
+  auto* dense = peelReleaseStart(route.data(), count, nullptr, 0, true, replay.press.x, replay.press.y, first.x, first.y);
   assert(sparse && dense);
   const size_t bytes = peelReleaseOutputBytes(count);
   std::vector<uint32_t> buffer(bytes / sizeof(uint32_t));
@@ -250,7 +250,7 @@ void checkReleaseHandoff() {
   const float route[]{0, 0, 240, 0};
   const size_t bytes = peelReleaseOutputBytes(2);
   std::vector<uint32_t> buffer(bytes / sizeof(uint32_t));
-  auto* session = peelReleaseStart(route, 2, 120, 0, 120, 0);
+  auto* session = peelReleaseStart(route, 2, nullptr, 0, true, 120, 0, 120, 0);
   assert(session && !peelReleaseStep(session, 120, 10, buffer.data(), bytes - 1));
   const auto step = [&](float x, float y) {
     assert(peelReleaseStep(session, x, y, buffer.data(), bytes));
@@ -280,7 +280,7 @@ void checkReleaseHandoff() {
   }
 
   // Slow diagonal pull along the route does not oscillate between bend and straight.
-  auto* sideways = peelReleaseStart(route, 2, 120, 0, 120, -32);
+  auto* sideways = peelReleaseStart(route, 2, nullptr, 0, true, 120, 0, 120, -32);
   assert(sideways);
   auto prevSide = [&] {
     assert(peelReleaseStep(sideways, 120, -32, buffer.data(), bytes));
@@ -326,7 +326,7 @@ void checkReleaseHandoff() {
   const float dupRoute[]{0, 0, 0, 0, 240, 0};
   const size_t dupBytes = peelReleaseOutputBytes(3);
   std::vector<uint32_t> dupBuffer(dupBytes / sizeof(uint32_t));
-  auto* dup = peelReleaseStart(dupRoute, 3, 120, 0, 120, -32);
+  auto* dup = peelReleaseStart(dupRoute, 3, nullptr, 0, true, 120, 0, 120, -32);
   assert(dup && peelReleaseStep(dup, 120, -32, dupBuffer.data(), dupBytes));
   const auto dupPartial = readReleaseFrame(dupBuffer, 3);
   assert(dupPartial.leftHeldCount == 1 && dupPartial.rightHeldStart == 2 && dupPartial.curves.size() == 2);
@@ -339,7 +339,7 @@ void checkReleaseHandoff() {
   const float cornerRoute[]{0, 0, 100, 0, 100, 100};
   const size_t cornerBytes = peelReleaseOutputBytes(3);
   std::vector<uint32_t> cornerBuffer(cornerBytes / sizeof(uint32_t));
-  auto* blend = peelReleaseStart(cornerRoute, 3, 100, 0, 100, 0);
+  auto* blend = peelReleaseStart(cornerRoute, 3, nullptr, 0, true, 100, 0, 100, 0);
   assert(blend && peelReleaseStep(blend, 100, 0, cornerBuffer.data(), cornerBytes));
   const auto unblended = readReleaseFrame(cornerBuffer, 3);
   assert(unblended.curves.size() == 2 && distance(unblended.start, {76, 0}) < 0.01 &&
@@ -357,7 +357,7 @@ void checkSlackBow() {
   const float route[]{60, 180, 160, 80, 240, 85, 380, 180, 520, 275, 600, 280, 700, 180};
   const size_t bytes = peelReleaseOutputBytes(7);
   std::vector<uint32_t> buffer(bytes / sizeof(uint32_t));
-  auto* session = peelReleaseStart(route, 7, 380, 180, 380, 148);
+  auto* session = peelReleaseStart(route, 7, nullptr, 0, true, 380, 180, 380, 148);
   assert(session);
   assert(peelReleaseStep(session, 470, 195, buffer.data(), bytes));
   const auto frame = readReleaseFrame(buffer, 7);
@@ -376,7 +376,7 @@ void checkConnectorAcrossCorner() {
   const float route[]{0, 0, 60, 0, 60, 120, 240, 120};
   const size_t bytes = peelReleaseOutputBytes(4);
   std::vector<uint32_t> buffer(bytes / sizeof(uint32_t));
-  auto* session = peelReleaseStart(route, 4, 60, 96, 60, 96);
+  auto* session = peelReleaseStart(route, 4, nullptr, 0, true, 60, 96, 60, 96);
   assert(session);
 
   Point approaching{};
@@ -404,7 +404,7 @@ void checkLiftedLegsStayApart() {
   const float route[]{60, 180, 700, 180};
   const size_t bytes = peelReleaseOutputBytes(2);
   std::vector<uint32_t> buffer(bytes / sizeof(uint32_t));
-  auto* session = peelReleaseStart(route, 2, 380, 180, 380, 148);
+  auto* session = peelReleaseStart(route, 2, nullptr, 0, true, 380, 180, 380, 148);
   assert(session);
   assert(peelReleaseStep(session, 560, 105, buffer.data(), bytes));
   const auto frame = readReleaseFrame(buffer, 2);
@@ -450,7 +450,7 @@ void checkLiftedLegsStayApart() {
   const float sRoute[]{60, 180, 160, 80, 240, 85, 380, 180, 520, 275, 600, 280, 700, 180};
   const size_t sBytes = peelReleaseOutputBytes(7);
   std::vector<uint32_t> sBuffer(sBytes / sizeof(uint32_t));
-  auto* corner = peelReleaseStart(sRoute, 7, 240, 85, 240, 53);
+  auto* corner = peelReleaseStart(sRoute, 7, nullptr, 0, true, 240, 85, 240, 53);
   assert(corner);
   assert(peelReleaseStep(corner, 225, 135, sBuffer.data(), sBytes));
   const auto cornerFrame = readReleaseFrame(sBuffer, 7);
@@ -483,7 +483,7 @@ void checkLiftedLegsStayApart() {
   peelReleaseDestroy(corner);
 
   // Peeling over a convex peak straightens the leg instead of arching outward.
-  auto* peak = peelReleaseStart(sRoute, 7, 380, 180, 380, 148);
+  auto* peak = peelReleaseStart(sRoute, 7, nullptr, 0, true, 380, 180, 380, 148);
   assert(peak);
   assert(peelReleaseStep(peak, 560, 90, sBuffer.data(), sBytes));
   const auto peakFrame = readReleaseFrame(sBuffer, 7);
@@ -539,7 +539,7 @@ void checkLiftedLegsStayApart() {
 
   // Peeling just past a peak from the middle slope keeps the left leg from arching
   // above the peak and from crossing the right leg's U-turn.
-  auto* slope = peelReleaseStart(sRoute, 7, 315, 136, 315, 104);
+  auto* slope = peelReleaseStart(sRoute, 7, nullptr, 0, true, 315, 136, 315, 104);
   assert(slope);
   assert(peelReleaseStep(slope, 450, 165, sBuffer.data(), sBytes));
   const auto slopeFrame = readReleaseFrame(sBuffer, 7);
@@ -576,7 +576,7 @@ void checkLiftedLegsStayApart() {
     Point rightSeam;
   };
   const auto replayLegs = [&](float px, float py, float tx, float ty) {
-    auto* s = peelReleaseStart(sRoute, 7, px, py, px, py - 32);
+    auto* s = peelReleaseStart(sRoute, 7, nullptr, 0, true, px, py, px, py - 32);
     assert(s);
     assert(peelReleaseStep(s, tx, ty, sBuffer.data(), sBytes));
     const auto f = readReleaseFrame(sBuffer, 7);
@@ -669,7 +669,7 @@ void checkLiftedLegsStayApart() {
     for (const Point p : legs.left) minLeftY = std::min(minLeftY, p.y);
     assert(minLeftY >= 115.0f);
 
-    auto* sweep = peelReleaseStart(sRoute, 7, 301.60f, 122.30f, 301.60f, 90.30f);
+    auto* sweep = peelReleaseStart(sRoute, 7, nullptr, 0, true, 301.60f, 122.30f, 301.60f, 90.30f);
     assert(sweep);
     assert(peelReleaseStep(sweep, 417.94f, 120.0f, sBuffer.data(), sBytes));
     auto previous = readReleaseFrame(sBuffer, 7);
@@ -689,7 +689,7 @@ void checkLiftedLegsStayApart() {
   }
   {
     // pull.peel: crossing the valley corner (600, 280) on a vertical pull stays smooth.
-    auto* pull = peelReleaseStart(sRoute, 7, 512.15f, 264.33f, 512.15f, 232.33f);
+    auto* pull = peelReleaseStart(sRoute, 7, nullptr, 0, true, 512.15f, 264.33f, 512.15f, 232.33f);
     assert(pull);
     assert(peelReleaseStep(pull, 522.0f, 170.0f, sBuffer.data(), sBytes));
     auto previous = readReleaseFrame(sBuffer, 7);
@@ -723,6 +723,58 @@ void checkLiftedLegsStayApart() {
   }
 }
 
+void checkMonotonicPeelAndStops() {
+  const float route[]{0, 0, 100, 0, 200, 0, 300, 0, 400, 0};
+  const float stops[]{80, 0, 320, 0};
+  const size_t bytes = peelReleaseOutputBytes(5);
+  std::vector<uint32_t> buffer(bytes / sizeof(uint32_t));
+
+  // Monotonic peel: easing back keeps seams at their max peeled positions; pulling further resumes peeling up to stops.
+  auto* peel = peelReleaseStart(route, 5, stops, 2, false, 200, 0, 200, 0);
+  assert(peel);
+  assert(peelReleaseStep(peel, 200, 45, buffer.data(), bytes));
+  const auto pulled = readReleaseFrame(buffer, 5);
+  assert(pulled.start.x < 176.0f && pulled.start.x > 80.0f);
+  assert(pulled.curves.back()[2].x > 224.0f && pulled.curves.back()[2].x < 320.0f);
+
+  // Ease back toward the route: seams must stay fixed at the pulled high-water marks.
+  assert(peelReleaseStep(peel, 200, 10, buffer.data(), bytes));
+  const auto eased = readReleaseFrame(buffer, 5);
+  assert(std::abs(eased.start.x - pulled.start.x) < 0.01f);
+  assert(std::abs(eased.curves.back()[2].x - pulled.curves.back()[2].x) < 0.01f);
+  assert(eased.curves.size() == 2);
+
+  // Pull much further: seams resume peeling but stop hard at the bracketing markers (80 and 320).
+  assert(peelReleaseStep(peel, 200, 500, buffer.data(), bytes));
+  const auto clamped = readReleaseFrame(buffer, 5);
+  assert(std::abs(clamped.start.x - 80.0f) < 0.01f);
+  assert(std::abs(clamped.curves.back()[2].x - 320.0f) < 0.01f);
+  assert(clamped.leftHeldCount == 1);
+  assert(clamped.rightHeldStart == 4);
+  peelReleaseDestroy(peel);
+
+  // Magnetic mode with stops: stops still clamp hard, and easing back reattaches.
+  auto* magnetic = peelReleaseStart(route, 5, stops, 2, true, 200, 0, 200, 0);
+  assert(magnetic);
+  assert(peelReleaseStep(magnetic, 200, 500, buffer.data(), bytes));
+  const auto magClamped = readReleaseFrame(buffer, 5);
+  assert(std::abs(magClamped.start.x - 80.0f) < 0.01f);
+  assert(std::abs(magClamped.curves.back()[2].x - 320.0f) < 0.01f);
+  assert(peelReleaseStep(magnetic, 200, 20, buffer.data(), bytes));
+  const auto magReattached = readReleaseFrame(buffer, 5);
+  assert(magReattached.start.x > 170.0f);
+  assert(magReattached.curves.back()[2].x < 230.0f);
+  peelReleaseDestroy(magnetic);
+
+  // Pressing directly on an intermediate stop marker stays finite and valid.
+  auto* onStop = peelReleaseStart(route, 5, stops, 2, false, 80, 0, 80, 0);
+  assert(onStop);
+  assert(peelReleaseStep(onStop, 80, 10, buffer.data(), bytes));
+  const auto onStopFrame = readReleaseFrame(buffer, 5);
+  assert(onStopFrame.curves.size() == 2);
+  peelReleaseDestroy(onStop);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -743,6 +795,7 @@ int main(int argc, char** argv) {
   checkSlackBow();
   checkConnectorAcrossCorner();
   checkLiftedLegsStayApart();
+  checkMonotonicPeelAndStops();
 
   // A large pull straightens the original bend instead of carrying it intact.
   const float bentRoute[]{0, 0, 50, 100, 100, 0, 200, 0};

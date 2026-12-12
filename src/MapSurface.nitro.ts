@@ -28,7 +28,7 @@ export interface MapMarker {
   dropTarget?: boolean;
 }
 
-export type DragPreviewStyle = 'simple' | 'peel';
+export type DragPreviewStyle = 'simple' | 'peel' | 'magnetic';
 
 /** Styles the drag preview: connectors from each anchor and the pin at the lifted point. */
 export interface DragPreview {
