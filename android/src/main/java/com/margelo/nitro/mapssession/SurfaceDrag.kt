@@ -1,6 +1,5 @@
 package com.margelo.nitro.mapssession
 
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -31,7 +30,7 @@ internal class SurfaceDrag(
   private val restoreRoute: (String) -> Unit,
   /** The base icon's size in display points, or null while the marker is hidden. */
   private val markerIconSize: (String) -> SizeF?,
-  private val setHoverTargets: (Set<String>, Bitmap?, MapPoint?) -> Unit,
+  private val setHoverTargets: (Set<String>, MarkerIcon?, MapPoint?) -> Unit,
   private val emitTap: (MapTap) -> Unit,
 ) {
   var onDrag: ((MapDragEvent) -> Unit)? = null
@@ -78,7 +77,7 @@ internal class SurfaceDrag(
     }
 
   private class PreviewImage(val source: MarkerImage) {
-    var bitmap: Bitmap? = null
+    var icon: MarkerIcon? = null
     var loading = false
   }
 
@@ -605,7 +604,7 @@ internal class SurfaceDrag(
   }
 
   private fun loadPreviewImage(entry: PreviewImage) {
-    if (entry.bitmap != null || entry.loading) return
+    if (entry.icon != null || entry.loading) return
     failedPreviewImages.remove(entry)
     entry.loading = true
     MarkerImages.load(host.context, entry.source) { result ->
@@ -615,14 +614,14 @@ internal class SurfaceDrag(
       val isActivePin = drag?.image === entry
       val isActiveHover = drag?.hoverImage === entry
       if (!configured && !isActivePin && !isActiveHover) return@load
-      val bitmap = result.getOrNull()
-      if (bitmap == null) {
+      val icon = result.getOrNull()
+      if (icon == null) {
         if (configured) failedPreviewImages.add(entry)
       } else {
-        entry.bitmap = bitmap
+        entry.icon = icon
         if (isActivePin) host.invalidate()
         if (isActiveHover) {
-          drag?.hoveredMarkerIds?.takeIf { it.isNotEmpty() }?.let { setHoverTargets(it, bitmap, drag.preview?.hoverAnchor) }
+          drag?.hoveredMarkerIds?.takeIf { it.isNotEmpty() }?.let { setHoverTargets(it, icon, drag.preview?.hoverAnchor) }
         }
       }
     }
@@ -645,7 +644,7 @@ internal class SurfaceDrag(
       }
       canvas.drawPath(drag.path, drag.stroke)
     }
-    val bitmap = drag.image?.bitmap
+    val bitmap = drag.image?.icon?.bitmap
     if (bitmap == null) {
       canvas.drawCircle(point.x, point.y, density * 6, drag.fill)
     } else {
@@ -697,7 +696,7 @@ internal class SurfaceDrag(
     if (!sameHoverSet) {
       val nextIds = if (match.markerIds.isEmpty()) emptySet() else HashSet(match.markerIds)
       drag.hoveredMarkerIds = nextIds
-      setHoverTargets(nextIds, drag.hoverImage?.bitmap, drag.preview?.hoverAnchor)
+      setHoverTargets(nextIds, drag.hoverImage?.icon, drag.preview?.hoverAnchor)
     }
     if (match.markerIds != drag.publishedHoverMarkerIds) {
       if (dispatch(drag, MapDragPhase.HOVER, match, coordinate)) {

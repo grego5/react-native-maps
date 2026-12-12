@@ -20,12 +20,12 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Dash
 import com.google.android.gms.maps.model.Gap
 import com.google.android.gms.maps.model.PatternItem
 import com.google.android.gms.maps.model.LatLng
+import com.google.android.gms.maps.model.MapColorScheme
 import com.google.android.gms.maps.model.MapStyleOptions
 import com.google.android.gms.maps.model.Marker
 import com.google.android.gms.maps.model.MarkerOptions
@@ -73,18 +73,18 @@ class HybridMapSurface @JvmOverloads constructor(
     var anchor: MapPoint,
     var hoverAnchor: MapPoint? = null,
     var appliedAnchor: MapPoint = anchor,
-    var appliedBitmap: Bitmap? = null,
+    var appliedIcon: MarkerIcon? = null,
     var rank: Int = 0,
     var iconRequest: IconRequest? = null,
-    var bitmap: Bitmap? = null,
+    var icon: MarkerIcon? = null,
     var hoverIconRequest: IconRequest? = null,
-    var hoverBitmap: Bitmap? = null,
+    var hoverIcon: MarkerIcon? = null,
     /** False until the first image result for a marker created with an image, so it never shows the default pin first. */
     var shown: Boolean = false,
   )
   private val markerRecords = mutableMapOf<String, MarkerRecord>()
   private var hoveredMarkerIds = HashSet<String>()
-  private var hoverFallbackBitmap: Bitmap? = null
+  private var hoverFallbackIcon: MarkerIcon? = null
   private var hoverFallbackAnchor: MapPoint? = null
   private var openCalloutMarkerId: String? = null
   private var applyingMarkers = false
@@ -148,15 +148,17 @@ class HybridMapSurface @JvmOverloads constructor(
     if (nativeMapView != null || provider != MapProvider.GOOGLE) return
     val context = checkNotNull(reactContext)
     pendingFit = initialFit
-    val view = initialCamera?.takeIf { pendingFit == null }?.let {
+    val mapOptions = GoogleMapOptions().mapColorScheme(MapColorScheme.FOLLOW_SYSTEM)
+    initialCamera?.takeIf { pendingFit == null }?.let {
       val target = try {
         CameraMath.paddedCenter(it.center, it.zoom, it.padding)
       } catch (error: IllegalArgumentException) {
         Log.w("MapSurface", "initialCamera padding ignored: ${error.message}")
         it.center
       }
-      MapView(context, GoogleMapOptions().camera(CameraPosition.fromLatLngZoom(target.toLatLng(), it.zoom.toFloat())))
-    } ?: MapView(context)
+      mapOptions.camera(CameraPosition.fromLatLngZoom(target.toLatLng(), it.zoom.toFloat()))
+    }
+    val view = MapView(context, mapOptions)
     nativeMapView = view
     val container = checkNotNull(host)
     container.addView(
@@ -287,7 +289,7 @@ class HybridMapSurface @JvmOverloads constructor(
     routeHandles.values.forEach(Polyline::remove)
     markerRecords.clear()
     hoveredMarkerIds.clear()
-    hoverFallbackBitmap = null
+    hoverFallbackIcon = null
     hoverFallbackAnchor = null
     openCalloutMarkerId = null
     routeHandles.clear()
@@ -363,7 +365,7 @@ class HybridMapSurface @JvmOverloads constructor(
       for (id in delta.removed) {
         val record = markerRecords.remove(id) ?: continue
         if (hoveredMarkerIds.remove(id) && hoveredMarkerIds.isEmpty()) {
-          hoverFallbackBitmap = null
+          hoverFallbackIcon = null
           hoverFallbackAnchor = null
         }
         if (openCalloutMarkerId == id) notifyCalloutClosed(id)
@@ -387,14 +389,28 @@ class HybridMapSurface @JvmOverloads constructor(
     val position = marker.coordinate.toLatLng()
     val anchor = marker.anchor ?: DEFAULT_ANCHOR
     val existing = markerRecords[marker.id]
-    val record = existing ?: liveMap.addMarker(
-      MarkerOptions().position(position).title(marker.title).snippet(marker.description)
-        .visible(marker.image == null),
-    )?.let { handle ->
-      handle.tag = marker.id
-      handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
-      MarkerRecord(handle, position, anchor, marker.hoverAnchor, shown = marker.image == null)
-        .also { markerRecords[marker.id] = it }
+    val record = existing ?: run {
+      val image = marker.image
+      val cachedIcon = image?.let { MarkerImages.cached(context, it) }
+      val initialIcon = cachedIcon ?: if (image != null) BLANK_ICON else null
+      val initiallyShown = image == null || cachedIcon != null
+      liveMap.addMarker(
+        MarkerOptions().position(position).title(marker.title).snippet(marker.description)
+          .visible(initiallyShown)
+          // The SDK uploads a new icon after it applies visibility, so a marker without one can draw the
+          // default pin for a frame when its image arrives.
+          .apply { if (initialIcon != null) icon(initialIcon.descriptor) },
+      )?.let { handle ->
+        handle.tag = marker.id
+        handle.setAnchor(anchor.x.toFloat(), anchor.y.toFloat())
+        MarkerRecord(
+          handle, position, anchor, marker.hoverAnchor,
+          appliedIcon = initialIcon,
+          iconRequest = if (cachedIcon != null) IconRequest(image) else null,
+          icon = cachedIcon,
+          shown = initiallyShown,
+        ).also { markerRecords[marker.id] = it }
+      }
     } ?: return
     if (existing != null) {
       val native = record.handle
@@ -507,15 +523,15 @@ class HybridMapSurface @JvmOverloads constructor(
     host?.removeCallbacks(iconRefreshTask)
   }
 
-  private fun setHoverTargets(ids: Set<String>, fallbackBitmap: Bitmap?, fallbackAnchor: MapPoint?) {
-    val nextFallback = if (ids.isNotEmpty()) fallbackBitmap else null
+  private fun setHoverTargets(ids: Set<String>, fallbackIcon: MarkerIcon?, fallbackAnchor: MapPoint?) {
+    val nextFallback = if (ids.isNotEmpty()) fallbackIcon else null
     val nextFallbackAnchor = if (ids.isNotEmpty()) fallbackAnchor else null
-    val fallbackChanged = hoverFallbackBitmap !== nextFallback || hoverFallbackAnchor != nextFallbackAnchor
+    val fallbackChanged = hoverFallbackIcon !== nextFallback || hoverFallbackAnchor != nextFallbackAnchor
     if (hoveredMarkerIds == ids && !fallbackChanged) return
     val previousIds = hoveredMarkerIds
     val nextIds = if (ids.isEmpty()) HashSet() else HashSet(ids)
     hoveredMarkerIds = nextIds
-    hoverFallbackBitmap = nextFallback
+    hoverFallbackIcon = nextFallback
     hoverFallbackAnchor = nextFallbackAnchor
     for (id in previousIds) {
       if (id !in nextIds) {
@@ -531,17 +547,17 @@ class HybridMapSurface @JvmOverloads constructor(
 
   private fun applyMarkerIcon(id: String, record: MarkerRecord) {
     val hovered = id in hoveredMarkerIds
-    val ownHover = if (hovered) record.hoverBitmap else null
-    val fallbackHover = if (hovered && ownHover == null) hoverFallbackBitmap else null
-    val iconBitmap = ownHover ?: fallbackHover ?: record.bitmap
+    val ownHover = if (hovered) record.hoverIcon else null
+    val fallbackHover = if (hovered && ownHover == null) hoverFallbackIcon else null
+    val icon = ownHover ?: fallbackHover ?: record.icon ?: BLANK_ICON.takeUnless { record.shown }
     val nextAnchor = when {
       ownHover != null -> record.hoverAnchor ?: record.anchor
       fallbackHover != null -> record.hoverAnchor ?: hoverFallbackAnchor ?: record.anchor
       else -> record.anchor
     }
-    if (record.appliedBitmap !== iconBitmap) {
-      record.appliedBitmap = iconBitmap
-      record.handle.setIcon(iconBitmap?.let(BitmapDescriptorFactory::fromBitmap))
+    if (record.appliedIcon !== icon) {
+      record.appliedIcon = icon
+      record.handle.setIcon(icon?.descriptor)
     }
     if (record.appliedAnchor != nextAnchor) {
       record.appliedAnchor = nextAnchor
@@ -574,8 +590,7 @@ class HybridMapSurface @JvmOverloads constructor(
     if (record.iconRequest?.source == source) return
     if (source == null) {
       record.iconRequest = null
-      record.bitmap = null
-      applyMarkerIcon(id, record)
+      record.icon = null
       showMarker(id, record)
       return
     }
@@ -586,16 +601,18 @@ class HybridMapSurface @JvmOverloads constructor(
       val current = owner.get() ?: return@load
       val live = current.markerRecords[id] ?: return@load
       if (live.iconRequest !== request) return@load
-      live.bitmap = result.getOrNull()
-      current.applyMarkerIcon(id, live)
+      live.icon = result.getOrNull()
       current.showMarker(id, live)
       if (!current.applyingMarkers) current.scheduleIconRefresh()
     }
   }
 
+  /** Applies the loaded icon, then reveals a marker waiting for its first image result. */
   private fun showMarker(id: String, record: MarkerRecord) {
-    if (record.shown) return
+    val wasShown = record.shown
     record.shown = true
+    applyMarkerIcon(id, record)
+    if (wasShown) return
     record.handle.isVisible = true
     if (openCalloutMarkerId == id) record.handle.showInfoWindow()
   }
@@ -603,7 +620,7 @@ class HybridMapSurface @JvmOverloads constructor(
   /** The base icon's size in display points, or null while the marker is hidden. */
   private fun markerIconSize(id: String): SizeF? {
     val record = markerRecords[id]?.takeIf { it.shown } ?: return null
-    val bitmap = record.bitmap
+    val bitmap = record.icon?.bitmap
       ?: return SizeF(DropTargets.DEFAULT_PIN_WIDTH.toFloat(), DropTargets.DEFAULT_PIN_HEIGHT.toFloat())
     val density = host?.resources?.displayMetrics?.density ?: return null
     return SizeF(bitmap.width / density, bitmap.height / density)
@@ -613,7 +630,7 @@ class HybridMapSurface @JvmOverloads constructor(
     if (record.hoverIconRequest?.source == source) return
     if (source == null) {
       record.hoverIconRequest = null
-      record.hoverBitmap = null
+      record.hoverIcon = null
       if (id in hoveredMarkerIds) applyMarkerIcon(id, record)
       return
     }
@@ -624,7 +641,7 @@ class HybridMapSurface @JvmOverloads constructor(
       val current = owner.get() ?: return@load
       val live = current.markerRecords[id] ?: return@load
       if (live.hoverIconRequest !== request) return@load
-      live.hoverBitmap = result.getOrNull()
+      live.hoverIcon = result.getOrNull()
       if (id in current.hoveredMarkerIds) current.applyMarkerIcon(id, live)
     }
   }
@@ -968,5 +985,6 @@ class HybridMapSurface @JvmOverloads constructor(
     const val HOVER_Z_OFFSET = 1_000_000f
     val snapshotWriter = Executors.newSingleThreadExecutor()
     val DEFAULT_ANCHOR = MapPoint(0.5, 1.0)
+    val BLANK_ICON = MarkerIcon(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
   }
 }

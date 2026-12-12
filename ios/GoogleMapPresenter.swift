@@ -46,6 +46,8 @@ final class GoogleMapPresenter: NSObject, MapPresenter, GMSMapViewDelegate {
 
   override init() {
     super.init()
+    // GoogleMaps 9.x defaults GMSMapView to `.light`; `.unspecified` opts into inheriting appearance.
+    map.overrideUserInterfaceStyle = .unspecified
     map.delegate = self
   }
 

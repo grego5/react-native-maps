@@ -54,7 +54,7 @@ Each surface holds at most one callout. It is either visible, as the SDK's selec
 
 Set a marker's `image` to `{ uri, scale }`. Scale is source pixels per display point and defaults to 1. Use app-accessible `file:` URIs or `https:` URLs. `http:` depends on transport configuration, and Android also accepts `content:` URIs. Input is limited to 8 MiB and decoded at a bounded size.
 
-The mounted surface loads marker images on demand. A new marker without `image` shows the default pin at once. A new marker with `image` stays hidden until that image loads, and shows the default pin if the load fails. When the image of a shown marker changes, it keeps its current icon until the new image loads. A hidden marker takes no taps and is not a drop target.
+The mounted surface loads marker images on demand. A new marker without `image` shows the default pin at once. A new marker with `image` stays hidden until that image loads, and shows the default pin if the load fails. A new marker whose image is already cached appears at once with that image. When the image of a shown marker changes, it keeps its current icon until the new image loads. A hidden marker takes no taps and is not a drop target.
 
 
 `image` also accepts a `require()` asset, such as `require('./pin.png')` with `@2x` and `@3x` variants. The wrapper resolves it with `Image.resolveAssetSource` to `{ uri, scale }` before it reaches native code, and throws for an asset it cannot resolve. Debug builds load assets from Metro over `http:`, which React Native debug builds allow on Android. Android release builds resolve to bundled resource names, which the native loader reads without density rescaling. iOS release builds resolve to `file:` URIs in the app bundle.
@@ -63,11 +63,15 @@ The mounted surface loads marker images on demand. A new marker without `image` 
 
 | Prop | Default | Providers |
 | --- | --- | --- |
-| `mapStyle` | SDK default | Google only. A Google style JSON string. An invalid style logs a warning and keeps the default style. |
+| `mapStyle` | System appearance | Google only. A Google style JSON string. Omitting or clearing it restores the default appearance; an invalid style logs a warning and keeps the default style. |
 | `mapType` | `'standard'` | `'none'` hides the base map on Google only. MapKit always shows the standard map. |
 | `scrollEnabled`, `zoomEnabled`, `rotateEnabled`, `pitchEnabled` | `true` | All |
 | `showsBuildings` | `true` | All |
 | `showsIndoors` | `true` | Google only |
+
+Without `mapStyle`, maps follow the device's light or dark appearance by default. Android Google Maps creates every `MapView` with `MapColorScheme.FOLLOW_SYSTEM` (including after detach and reattach); when the host activity handles `uiMode` configuration changes without recreating itself, an already-mounted Android map keeps its initial appearance until remounted or reattached. On iOS, MapKit leaves `overrideUserInterfaceStyle` unspecified and Google Maps explicitly sets `overrideUserInterfaceStyle = .unspecified` (required on Google Maps iOS SDK 9.x, which otherwise defaults to light mode) so both native views inherit appearance from the view hierarchy.
+
+`mapStyle` applies a Google Maps JSON style on Google providers and is ignored by MapKit. Clearing `mapStyle` returns to the system-following default. How a custom JSON style combines with the system light or dark color scheme is provider- and SDK-dependent and is not guaranteed to compose; supply separate light and dark JSON styles if you need themed custom styling.
 
 A route or pin drag on iOS suspends camera gestures. Releasing the drag restores the latest gesture props, including changes made during the drag. The Google Android map toolbar is always off.
 

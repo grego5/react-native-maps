@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.LruCache
+import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.InputStream
@@ -15,24 +17,35 @@ import java.net.URL
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
+internal class MarkerIcon(val bitmap: Bitmap) {
+  val descriptor: BitmapDescriptor by lazy { BitmapDescriptorFactory.fromBitmap(bitmap) }
+}
+
 internal object MarkerImages {
   private const val maxImageBytes = 8 * 1024 * 1024
   private const val maxImageEdge = 1024
   private val main = Handler(Looper.getMainLooper())
   private val worker = Executors.newFixedThreadPool(2)
   private data class Key(val uri: String, val scale: Double, val density: Int)
-  private val cache = object : LruCache<Key, Bitmap>(32 * 1024 * 1024) {
-    override fun sizeOf(key: Key, value: Bitmap) = value.allocationByteCount
+  private val cache = object : LruCache<Key, MarkerIcon>(32 * 1024 * 1024) {
+    override fun sizeOf(key: Key, value: MarkerIcon) = value.bitmap.allocationByteCount
   }
-  private val loading = mutableMapOf<Key, MutableList<(Result<Bitmap>) -> Unit>>()
+  private val loading = mutableMapOf<Key, MutableList<(Result<MarkerIcon>) -> Unit>>()
 
-  fun load(context: Context, image: MarkerImage, complete: (Result<Bitmap>) -> Unit) {
+  private fun keyFor(context: Context, image: MarkerImage): Key? {
     val scale = image.scale ?: 1.0
-    if (!scale.isFinite() || scale <= 0 || image.uri.isBlank()) {
+    if (!scale.isFinite() || scale <= 0 || image.uri.isBlank()) return null
+    return Key(image.uri, scale, context.resources.displayMetrics.densityDpi)
+  }
+
+  fun cached(context: Context, image: MarkerImage): MarkerIcon? = keyFor(context, image)?.let(cache::get)
+
+  fun load(context: Context, image: MarkerImage, complete: (Result<MarkerIcon>) -> Unit) {
+    val key = keyFor(context, image)
+    if (key == null) {
       complete(Result.failure(IllegalArgumentException("Invalid marker image source")))
       return
     }
-    val key = Key(image.uri, scale, context.resources.displayMetrics.densityDpi)
     cache.get(key)?.let {
       complete(Result.success(it))
       return
@@ -44,7 +57,7 @@ internal object MarkerImages {
     loading[key] = mutableListOf(complete)
     val application = context.applicationContext
     worker.execute {
-      val result = runCatching { decode(application, key) }
+      val result = runCatching { MarkerIcon(decode(application, key)) }
       main.post {
         val callbacks = checkNotNull(loading.remove(key))
         result.getOrNull()?.let { cache.put(key, it) }

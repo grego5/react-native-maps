@@ -89,7 +89,9 @@ For a change that affects the surface or interaction, check the relevant provide
 Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and Events. Work through this checklist per provider. G-A is Google Maps on Android, G-i is Google Maps on iOS, and MK is MapKit.
 
 **Options**
-- [ ] Hide POIs removes POI labels and Show POIs restores them (G-A, G-i; MapKit ignores `mapStyle`).
+- [ ] Start in light mode and dark mode; the unstyled map matches the system appearance (all).
+- [ ] Change system appearance while the map is mounted; confirm whether it updates in place or requires remounting/reattaching (all).
+- [ ] Hide POIs removes POI labels and Show POIs restores them and the default appearance (G-A, G-i; MapKit ignores `mapStyle`).
 - [ ] No base map hides the map tiles and keeps markers and routes (G-A, G-i).
 - [ ] Lock pan, Lock zoom, and Lock tilt block their gestures, and unlocking restores them (all). On iOS, changing a lock during a drag applies after release.
 - [ ] Hide buildings and Hide indoors change the map (buildings: all; indoors: G-A, G-i).
@@ -107,7 +109,7 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Callout on B moves the callout to B, Hide callout closes it and reports that a missing ID rejected, and Remove B closes B's open callout (all).
 - [ ] The `require()` pin renders at the same size as its scale implies in debug and release builds (all).
 - [ ] Changing one marker's image swaps only that icon, with no default pin shown while the new image loads; the other markers keep their icons without a reload (all).
-- [ ] A marker added with an uncached remote image appears only once the image loads, with no default pin first; a marker with an unreachable image appears as the default pin when the load fails; a marker without an image appears at once; `showCallout` on a marker still loading opens its callout when it appears, unless a blank-map or point-of-interest tap (with and without `onTap`), `hideCallout`, removing the marker, or another `showCallout` came first; each dismissal fires one `onCalloutClose` (all).
+- [ ] A marker added with an uncached remote image appears only once the image loads, with no default pin first; a marker with an unreachable image appears as the default pin when the load fails; a marker without an image appears at once; `showCallout` on a marker still loading opens its callout when it appears, unless a blank-map or point-of-interest tap (with and without `onTap`), `hideCallout`, removing the marker, or another `showCallout` came first; each dismissal fires one `onCalloutClose` (all). A marker re-added with an image already shown on the map appears at once, with no default pin (Android).
 - [ ] Tapping a marker without a title closes another marker's open callout and opens none (all). On Android, editing an open callout's title redraws it, and clearing the title closes it (Android).
 - [ ] On MapKit, `showCallout` on an off-screen marker followed by a blank-map tap fires one `onCalloutClose` (iOS).
 - [ ] During a route drag, changing a connected marker's image keeps the drag, and moving that marker cancels it (all).
@@ -130,6 +132,8 @@ Open **Test controls** for Surface, Options, Camera, Markers, Routes, Hits, and 
 - [ ] Query at start returns the start marker first and the routes through it; Query last tap reports the features at the last tap (all).
 - [ ] Tapping a restaurant or other POI fills `onPoiTap` and leaves `onTap` unchanged; Google reports a place ID (all; MapKit place IDs need iOS 18).
 - [ ] Detach map and Attach map remount the surface and restore readiness, features, and events (all).
+
+Coverage for system color scheme support: root and example TypeScript checks, Android JVM unit tests (`:react-native-maps:testDebugUnitTest`), and the Android ARM64 debug build (`:app:assembleDebug`) passed. On-device Android checks ran on a Samsung SM-G998U (Android 15): starting in light mode and dark mode matched the system; changing `uiMode` while mounted did not update the live `MapView` in place (reattaching picked up the new appearance); applying `Hide POIs` in dark mode hid POI labels while keeping the dark basemap and clearing it restored the default dark map and POIs; detaching and reattaching preserved dark mode, camera fit, markers, routes, and taps/callouts. Apple-only and Google-enabled iOS builds and simulator/device checks were not run (no Mac available).
 
 Coverage for marker changes, route changes, and color spans: the wrapper diff test, the route span math on Windows, and both typechecks pass. `MarkerStoreTest` has not run. No native build, device, or simulator check has run for this work on any provider. Whether Android cuts a fractional span start inside a segment is unverified.
 
